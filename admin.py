@@ -283,6 +283,7 @@ def get_settings_view() -> dict[str, Any]:
             "allowSpecialEmail": auth.allow_special_email(),
             "emailWhitelist": auth.email_whitelist(),
             "registrationEnabled": auth.registration_enabled(),
+            "whitelistOnly": auth.whitelist_only(),
             "setupDone": auth.is_initialized(),
             "adminEmail": store.get_setting("admin_email", ""),
             "setupAt": store.get_setting("setup_at", ""),
@@ -300,6 +301,9 @@ def update_settings(payload: dict[str, Any]) -> dict[str, Any]:
     if "registrationEnabled" in payload:
         val = payload["registrationEnabled"]
         store.set_setting("registration_enabled", "0" if val in (False, 0, "0", "false") else "1")
+    if "whitelistOnly" in payload:
+        val = payload["whitelistOnly"]
+        store.set_setting("whitelist_only", "1" if val in (True, 1, "1", "true") else "0")
     if "emailWhitelist" in payload:
         raw = payload["emailWhitelist"]
         if isinstance(raw, list):

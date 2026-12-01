@@ -1,0 +1,185 @@
+/* ==========================================================================
+   社区治理展示样式：公告 / 友链组 / 通知 / 贡献分 / 码描述
+   ========================================================================== */
+
+/* ---- 公告条 ---- */
+.ann-bar{display:flex;flex-direction:column;gap:7px;margin:12px 0}
+.ann-item{
+  display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;
+  border:1px solid color-mix(in srgb,var(--accent2) 40%,transparent);
+  border-left:3px solid var(--accent2);
+  background:color-mix(in srgb,var(--accent2) 7%,var(--panel));
+  border-radius:var(--r-sm);padding:10px 13px;
+  font-size:12.5px;line-height:1.7;color:var(--fg);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+}
+.ann-item b{font-weight:700;color:var(--accent2);flex:0 0 auto}
+.ann-item span{flex:1;min-width:0;color:var(--fg)}
+.ann-warn{border-color:color-mix(in srgb,var(--warn) 50%,transparent);border-left-color:var(--warn);
+  background:color-mix(in srgb,var(--warn) 8%,var(--panel))}
+.ann-warn b{color:var(--warn)}
+.ann-success{border-color:color-mix(in srgb,var(--ok) 45%,transparent);border-left-color:var(--ok);
+  background:color-mix(in srgb,var(--ok) 8%,var(--panel))}
+.ann-success b{color:var(--ok)}
+.ann-link{color:var(--accent2);font-size:12px;white-space:nowrap;text-decoration:none}
+.ann-link:hover{text-decoration:underline}
+
+/* ---- 友链组 ---- */
+.links-section{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+.lk-group{margin-bottom:18px}
+.lk-group h3{font-size:14px;margin:0 0 9px;color:var(--fg);font-weight:650}
+.lk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:9px}
+.lk-card{
+  display:flex;align-items:center;gap:10px;text-decoration:none;
+  border:1px solid var(--line);border-radius:var(--r-sm);
+  background:var(--panel2);padding:11px 12px;color:var(--fg);
+  transition:border-color .15s var(--ease),transform .15s var(--ease);
+}
+.lk-card:hover{border-color:color-mix(in srgb,var(--accent2) 55%,transparent);transform:translateY(-2px)}
+.lk-icon{
+  flex:0 0 36px;width:36px;height:36px;border-radius:10px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:13px;font-weight:700;color:#1b1207;
+  background:linear-gradient(135deg,var(--accent),#ffb27a);
+}
+.lk-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.lk-main b{font-size:13px;font-weight:600}
+.lk-main small{font-size:11px;color:var(--dim);line-height:1.5}
+.lk-go{color:var(--dim);font-size:15px;flex:0 0 auto}
+
+/* ---- 账号顶部行 + 通知铃铛 ---- */
+.account-toprow{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.account-toprow h2{margin:0}
+.notice-bell{
+  display:inline-flex;align-items:center;gap:6px;position:relative;
+  border:1px solid var(--line);border-radius:var(--r-pill);
+  background:var(--panel2);color:var(--fg);font-size:12px;padding:7px 12px;
+  cursor:pointer;font-family:inherit;
+}
+.notice-bell:hover{border-color:var(--accent2)}
+.bell-icon{font-size:14px}
+.bell-badge{
+  position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 4px;
+  border-radius:9px;background:var(--bad);color:#fff;
+  font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;
+}
+
+/* ---- 贡献分 ---- */
+.contrib-card{
+  border:1px solid var(--line);border-radius:var(--r-sm);
+  background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 10%,var(--panel2)),var(--panel2));
+  padding:12px 14px;margin:14px 0;
+}
+.contrib-sum{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.contrib-num{font-size:24px;font-weight:800;color:var(--accent);line-height:1}
+.contrib-unit{font-size:12px;color:var(--dim);margin-left:5px}
+.contrib-rank{font-size:12px;color:var(--dim);margin-left:auto}
+.contrib-body{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.rule-line,.log-line{display:flex;align-items:center;gap:8px;font-size:12px;padding:4px 0}
+.rule-line span,.log-line span{flex:1;color:var(--dim)}
+.rule-line b,.log-line b{font-weight:700}
+.plus{color:var(--ok)}
+.minus{color:var(--bad)}
+.log-line small{font-size:10.5px;color:var(--dim);opacity:.7}
+
+/* ---- 通知卡片 ---- */
+.notice-card{
+  border:1px solid var(--line);border-radius:var(--r-sm);
+  background:var(--panel2);padding:11px 13px;margin-bottom:9px;
+}
+.notice-card.unread{border-left:3px solid var(--accent2)}
+.notice-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.notice-h b{font-size:13px;font-weight:650}
+.notice-h span{font-size:11px;color:var(--dim)}
+.notice-c{font-size:12.5px;color:var(--fg);line-height:1.75;margin-top:6px;white-space:pre-wrap}
+.contrib-modal h4{font-size:13px;margin:14px 0 7px;color:var(--dim)}
+.contrib-summary{font-size:13px;color:var(--dim)}
+.contrib-summary b{color:var(--accent);font-size:16px}
+.detail-desc{
+  border:1px solid var(--line);border-left:3px solid var(--accent);
+  border-radius:var(--r-sm);background:var(--panel2);
+  padding:10px 12px;margin-bottom:12px;
+}
+.detail-desc b{font-size:12px;color:var(--accent)}
+.detail-desc p{font-size:13px;line-height:1.7;margin:5px 0 0;color:var(--fg);white-space:pre-wrap}
+
+/* ---- 码卡片描述 ---- */
+.code-desc{
+  font-size:11.5px;color:var(--dim);line-height:1.6;
+  margin-top:5px;padding-left:2px;word-break:break-all;
+}
+
+/* ---- 分享表格描述列 ---- */
+.shares-table .tdesc{max-width:260px}
+.shares-table .desc-text{display:inline-block;max-width:190px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;color:var(--dim)}
+.desc-edit{
+  border:1px solid var(--line);border-radius:6px;background:var(--panel);
+  color:var(--accent2);font-size:10.5px;padding:2px 7px;margin-left:6px;
+  cursor:pointer;font-family:inherit;
+}
+.desc-edit:hover{border-color:var(--accent2)}
+
+@media(max-width:560px){
+  .lk-grid{grid-template-columns:1fr}
+  .contrib-rank{margin-left:0}
+  .shares-table .tdesc{max-width:150px}
+  .shares-table .desc-text{max-width:90px}
+}
+
+/* ===== 邀请名额（站内分享码） ===== */
+.tag.invite-left{
+  color:var(--accent2);border-color:color-mix(in srgb,var(--accent2) 55%,transparent);
+  background:color-mix(in srgb,var(--accent2) 10%,transparent);
+}
+.tag.invite-full{
+  color:var(--dim);border-color:var(--line);background:var(--panel2);
+}
+button.invite-use{
+  color:var(--accent2);border-color:color-mix(in srgb,var(--accent2) 55%,transparent);
+  font-weight:600;
+}
+button.invite-use:hover{background:color-mix(in srgb,var(--accent2) 14%,transparent)}
+button.invite-done{opacity:.6;cursor:default}
+.invite-count{font-size:12px;color:var(--accent2);font-weight:600;font-variant-numeric:tabular-nums}
+.invite-count.full{color:var(--dim)}
+.shares-table .tinvite{white-space:nowrap}
+
+/* 详情弹窗名额块 */
+.detail-invite{
+  border:1px solid color-mix(in srgb,var(--accent2) 40%,transparent);
+  border-radius:var(--r-sm);padding:12px 14px;margin-bottom:12px;
+  background:color-mix(in srgb,var(--accent2) 7%,transparent);
+}
+.detail-invite.full{border-color:var(--line);background:var(--panel2)}
+.detail-invite .di-h{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;margin-bottom:9px}
+.detail-invite .di-h b{font-weight:600}
+.detail-invite .di-h span{color:var(--dim)}
+.detail-invite .di-dots{display:flex;gap:7px;margin-bottom:6px}
+.invite-dot{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--line);background:var(--panel2)}
+.invite-dot.filled{background:var(--accent2);border-color:var(--accent2)}
+.detail-invite .di-note{font-size:11.5px;color:var(--ok);margin:4px 0}
+.detail-invite .btn-sm{margin-top:8px}
+
+/* ===== 贡献排行榜 ===== */
+.board-section{margin-top:4px}
+.board-sub{font-size:11px;font-weight:400;color:var(--dim);margin-left:8px}
+.lb-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.lb-row{
+  display:flex;align-items:center;gap:10px;
+  border:1px solid var(--line);border-radius:var(--r-sm);
+  background:var(--panel2);padding:9px 12px;
+}
+.lb-row.top{border-color:color-mix(in srgb,var(--warn) 45%,transparent);
+  background:color-mix(in srgb,var(--warn) 6%,transparent)}
+.lb-medal{font-size:17px;flex:0 0 24px;text-align:center}
+.lb-rank{flex:0 0 24px;text-align:center;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.lb-name{flex:1;min-width:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lb-invited{font-size:11px;color:var(--accent2);border:1px solid color-mix(in srgb,var(--accent2) 40%,transparent);
+  border-radius:var(--r-pill);padding:2px 8px;white-space:nowrap}
+.lb-score{font-size:15px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums;white-space:nowrap}
+.lb-score small{font-size:10px;font-weight:400;color:var(--dim);margin-left:2px}
+
+@media(max-width:560px){
+  .lb-invited{display:none}
+}

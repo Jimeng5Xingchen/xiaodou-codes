@@ -15,6 +15,17 @@ MCP 授权相关：
 - mcp_tokens      AI 客户端连接令牌（只存 SHA-256 摘要，可过期 / 可撤销）
 - mcp_clients     已注册的 MCP 客户端（记录授权来源与回调地址）
 - mcp_auth_codes  浏览器远端授权的一次性授权码（OAuth 2.1 风格 + PKCE）
+
+第三方授权抓取相关：
+- third_party_grants  用户对各社区的授权凭证（只存密文 + 脱敏指纹）
+
+社区治理相关：
+- announcements  站内公告（管理员发布，首页/全局展示）
+- notices        系统通知（可发给全体或指定用户）
+- notice_reads   通知已读回执（按用户记录）
+- links          友链（内置 + 管理员自定义，支持分组）
+- contribution_logs  贡献分流水（发布 / 分享标注等行为）
+- code_uses     邀请码邀请名额使用记录（每码可被 N 名用户使用，每人每码限一次）
 """
 
 from __future__ import annotations
@@ -141,9 +152,85 @@ def init_db() -> None:
                 expires_at INTEGER NOT NULL,
                 used_at INTEGER DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS third_party_grants(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                platform TEXT NOT NULL,
+                secret_enc TEXT DEFAULT '',
+                fingerprint TEXT DEFAULT '',
+                login_name TEXT DEFAULT '',
+                auth_mode TEXT DEFAULT 'cookie',
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                last_used_at INTEGER DEFAULT 0,
+                use_count INTEGER DEFAULT 0,
+                revoked_at INTEGER DEFAULT 0,
+                UNIQUE(user_id, platform)
+            );
+            CREATE TABLE IF NOT EXISTS announcements(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT DEFAULT '',
+                content TEXT DEFAULT '',
+                link TEXT DEFAULT '',
+                level TEXT DEFAULT 'info',
+                enabled INTEGER DEFAULT 1,
+                pinned INTEGER DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS notices(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT DEFAULT '',
+                content TEXT DEFAULT '',
+                audience TEXT DEFAULT 'all',
+                target_user_id INTEGER DEFAULT 0,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS notice_reads(
+                notice_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                read_at INTEGER NOT NULL,
+                PRIMARY KEY(notice_id, user_id)
+            );
+            CREATE TABLE IF NOT EXISTS links(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                url TEXT NOT NULL,
+                description TEXT DEFAULT '',
+                icon TEXT DEFAULT '',
+                group_name TEXT DEFAULT '友情链接',
+                sort_order INTEGER DEFAULT 0,
+                enabled INTEGER DEFAULT 1,
+                builtin INTEGER DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                UNIQUE(name, url)
+            );
+            CREATE TABLE IF NOT EXISTS contribution_logs(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                action TEXT NOT NULL,
+                points INTEGER NOT NULL,
+                note TEXT DEFAULT '',
+                related_code TEXT DEFAULT '',
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS code_uses(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code TEXT NOT NULL,
+                user_id INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                UNIQUE(code, user_id)
+            );
             CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
             CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens(user_id);
             CREATE INDEX IF NOT EXISTS idx_mcp_codes_user ON mcp_auth_codes(user_id);
+            CREATE INDEX IF NOT EXISTS idx_grants_user ON third_party_grants(user_id);
+            CREATE INDEX IF NOT EXISTS idx_grants_expiry ON third_party_grants(expires_at);
+            CREATE INDEX IF NOT EXISTS idx_notices_created ON notices(created_at);
+            CREATE INDEX IF NOT EXISTS idx_contrib_user ON contribution_logs(user_id);
+            CREATE INDEX IF NOT EXISTS idx_links_group ON links(group_name, sort_order);
+            CREATE INDEX IF NOT EXISTS idx_code_uses_code ON code_uses(code);
+            CREATE INDEX IF NOT EXISTS idx_code_uses_user ON code_uses(user_id);
             """
         )
         # 兼容旧库：补齐后加的资料列 / 治理列
@@ -159,14 +246,20 @@ def init_db() -> None:
             ("group_id", "INTEGER DEFAULT 0"),
             ("ban_reason", "TEXT DEFAULT ''"),
             ("banned_at", "INTEGER DEFAULT 0"),
+            ("contribution", "INTEGER DEFAULT 0"),
         ):
             if col not in cols:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
         code_cols = {row["name"] for row in conn.execute("PRAGMA table_info(codes)")}
         if "purpose" not in code_cols:
             conn.execute("ALTER TABLE codes ADD COLUMN purpose TEXT DEFAULT 'login'")
+        # submissions 增加发布者描述（站内码可编辑，其他人可查看）
+        sub_cols = {row["name"] for row in conn.execute("PRAGMA table_info(submissions)")}
+        if "description" not in sub_cols:
+            conn.execute("ALTER TABLE submissions ADD COLUMN description TEXT DEFAULT ''")
         # 索引必须在补列之后创建（旧库新增列才有 group_id）
         conn.execute("CREATE INDEX IF NOT EXISTS idx_users_group ON users(group_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_contrib_rank ON users(contribution DESC)")
 
 
 # ---------- 系统设置（键值） ----------

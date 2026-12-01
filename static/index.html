@@ -24,8 +24,8 @@
   try{ sc=new URLSearchParams(location.search).get('sharecode')||''; }catch(e){}
   var ASSETS=[
     ['css','text/css','tokens.css'],['css','text/css','base.css'],['css','text/css','glass.css'],
-    ['css','text/css','material.css'],['css','text/css','ui-panel.css'],['css','text/css','admin.css'],
-    ['css','text/css','mcp.css'],
+    ['css','text/css','material.css'],    ['css','text/css','ui-panel.css'],['css','text/css','admin.css'],
+    ['css','text/css','mcp.css'],['css','text/css','community.css'],
     ['css','text/css','responsive.css']
   ];
   for(var i=0;i<ASSETS.length;i++){
@@ -164,6 +164,9 @@
     请优先使用标注「官方校验有效」的码；本工具不保证任何码可用，激活与否以小豆 App 实际提示为准。
   </div>
 
+  <!-- 站内公告（管理员发布） -->
+  <div id="annBar" class="ann-bar" hidden></div>
+
   <!-- 静态模式提示：GitHub Pages 纯静态部署、无实时后端时显示 -->
   <div class="banner banner-static" id="staticTip" hidden>
     <b>静态快照</b>　当前为 GitHub Pages 静态快照模式：邀请码列表来自最近一次自动采集，
@@ -224,6 +227,20 @@
       找到新码后，用下方的「提交邀请码」或抓取书签送回本站校验收录。</p>
     <div class="cgrid" id="cgrid"></div>
   </section>
+
+  <!-- 贡献排行榜 -->
+  <section class="community board-section">
+    <h2>贡献排行榜 <span class="board-sub">分享有分，邀请有名</span></h2>
+    <p class="ctip">按贡献分排序。发布站内码、邀请他人使用、补充描述都可获得贡献分。</p>
+    <div id="leaderBoard"><div class="ctip">加载中…</div></div>
+  </section>
+
+  <!-- 友链组 -->
+  <section class="community links-section">
+    <h2>友链组</h2>
+    <p class="ctip">相关社区与项目，点击直达。友链由管理员维护。</p>
+    <div id="linkGroups"><div class="ctip">加载中…</div></div>
+  </section>
   </section>
 
   <!-- 提交邀请码 -->
@@ -265,7 +282,23 @@
     </div>
 
     <div class="panelbox" id="accountPanel" hidden style="margin-bottom:14px">
-      <h2>个人资料</h2>
+      <div class="account-toprow">
+        <h2>个人资料</h2>
+        <button type="button" class="notice-bell" id="noticeBell" aria-label="系统通知">
+          <span class="bell-icon">🔔</span><span>通知</span><span class="bell-badge" id="noticeBadge" hidden>0</span>
+        </button>
+      </div>
+
+      <!-- 贡献分 -->
+      <div class="contrib-card" id="contribCard">
+        <div class="contrib-sum">
+          <div><span class="contrib-num" id="contribTotal">0</span><span class="contrib-unit">贡献分</span></div>
+          <div class="contrib-rank" id="contribRank">排名 —</div>
+          <button type="button" class="mini" id="contribDetailBtn">明细</button>
+        </div>
+        <div class="contrib-body" id="contribBody" hidden></div>
+      </div>
+
       <div class="prof-head">
         <div class="avatar" id="profAvatar">?</div>
         <div class="prof-id">
@@ -314,6 +347,13 @@
       </div>
 
       <div class="divider"></div>
+      <!-- 第三方授权抓取：账号页只保留一个小按钮，详细操作在弹窗内 -->
+      <button type="button" class="mcp-entry grant-entry" id="grantOpenBtn" aria-haspopup="dialog" aria-controls="grantMask">
+        <span class="mcp-entry-dot" id="grantEntryDot"></span>
+        <span>第三方授权抓取</span>
+        <span class="mcp-entry-arrow" aria-hidden="true">›</span>
+      </button>
+
       <!-- AI / MCP 授权：账号页只保留一个小按钮，详细操作在弹窗内 -->
       <button type="button" class="mcp-entry" id="mcpOpenBtn" aria-haspopup="dialog" aria-controls="mcpMask">
         <span class="mcp-entry-dot" id="mcpEntryDot"></span>
@@ -410,6 +450,14 @@
             <i>关闭后新邮箱将无法通过验证码注册，已注册用户仍可正常登录</i>
           </span>
         </label>
+        <label class="tp-switch">
+          <input type="checkbox" id="setWhitelistOnly">
+          <span class="tp-switch-box"><span class="tp-switch-knob"></span></span>
+          <span class="tp-switch-text">
+            <b>仅允许白名单注册</b>
+            <i>开启后所有注册邮箱都必须在下方白名单内；关闭时白名单只约束新邮箱</i>
+          </span>
+        </label>
         <h4>邮箱白名单</h4>
         <p class="adm-tip" style="margin-bottom:8px">每行一个，支持完整邮箱（a@x.com）或域名形式（@x.com）。留空表示不限制。该名单只约束「尚未注册」的邮箱，不影响已有用户登录。</p>
         <textarea class="adm-textarea" id="setWhitelist" placeholder="@example.com&#10;allowed@other.com"></textarea>
@@ -417,6 +465,145 @@
           <button id="setSaveBtn" class="primary">保存注册策略</button>
           <span class="mmsg" id="setMsg"></span>
         </div>
+      </div>
+
+      <!-- 邀请名额 -->
+      <div class="admin-card">
+        <h3>邀请名额</h3>
+        <p class="adm-tip">站内分享的邀请码默认可被 <b>3</b> 名用户邀请使用，每人每码限一次，满额后该码不再可用。</p>
+        <div class="adm-row">
+          <label style="font-size:12.5px;color:var(--dim)">每码邀请名额（1-50）</label>
+          <input type="number" id="inviteQuotaInput" min="1" max="50" value="3" style="width:90px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg);padding:7px 9px;font-family:inherit">
+          <button id="inviteQuotaSave" class="primary">保存名额</button>
+          <span class="mmsg" id="inviteQuotaMsg"></span>
+        </div>
+        <p class="adm-tip" style="margin-top:8px">分享者的码每被成功使用一次，自动获得贡献分（规则可在下方「贡献分规则」里调整）。</p>
+      </div>
+
+      <!-- 站内公告 -->
+      <div class="admin-card">
+        <h3>站内公告 <span class="adm-badge" id="annCount">0</span></h3>
+        <p class="adm-tip">公告在邀请码页顶部展示，可置顶、可带跳转链接。支持多条，按置顶与发布时间排序。</p>
+        <div id="annList" class="gov-list"><div class="adm-empty">加载中…</div></div>
+        <h4>发布 / 编辑公告</h4>
+        <div class="adm-row">
+          <input class="adm-input adm-grow" id="annTitle" placeholder="公告标题，如「系统维护通知」">
+          <select class="adm-select" id="annLevel" style="max-width:130px">
+            <option value="info">提示</option>
+            <option value="warn">注意</option>
+            <option value="success">喜讯</option>
+          </select>
+        </div>
+        <textarea class="adm-textarea" id="annContent" placeholder="公告正文…" style="margin-top:8px"></textarea>
+        <div class="adm-row" style="margin-top:8px">
+          <input class="adm-input adm-grow" id="annLink" placeholder="跳转链接（选填，需 http/https）">
+        </div>
+        <div class="adm-row" style="margin-top:8px">
+          <label class="tp-switch" style="padding:0"><input type="checkbox" id="annEnabled" checked><span class="tp-switch-box"><span class="tp-switch-knob"></span></span></label>
+          <span style="font-size:12px;color:var(--dim)">启用</span>
+          <label class="tp-switch" style="padding:0"><input type="checkbox" id="annPinned"><span class="tp-switch-box"><span class="tp-switch-knob"></span></span></label>
+          <span style="font-size:12px;color:var(--dim)">置顶</span>
+          <button id="annSaveBtn" class="primary">保存公告</button>
+          <button id="annResetBtn" hidden>取消编辑</button>
+        </div>
+        <div class="mmsg" id="annMsg"></div>
+      </div>
+
+      <!-- 系统通知 -->
+      <div class="admin-card">
+        <h3>系统通知 <span class="adm-badge" id="noticeCount">0</span></h3>
+        <p class="adm-tip">通知发给全体用户或指定用户（填写用户 ID），用户端有未读角标。公告是公开展示，通知是站内消息。</p>
+        <div id="noticeList" class="gov-list"><div class="adm-empty">加载中…</div></div>
+        <h4>发布通知</h4>
+        <div class="adm-row">
+          <input class="adm-input adm-grow" id="noticeTitle" placeholder="通知标题">
+          <select class="adm-select" id="noticeAudience" style="max-width:130px">
+            <option value="all">全体用户</option>
+            <option value="user">指定用户</option>
+          </select>
+          <input class="adm-input" id="noticeTarget" placeholder="用户 ID" style="max-width:110px;display:none">
+        </div>
+        <textarea class="adm-textarea" id="noticeContent" placeholder="通知正文…" style="margin-top:8px"></textarea>
+        <div class="adm-row" style="margin-top:8px">
+          <button id="noticeSaveBtn" class="primary">发布通知</button>
+        </div>
+        <div class="mmsg" id="noticeMsg"></div>
+      </div>
+
+      <!-- 贡献分规则 -->
+      <div class="admin-card">
+        <h3>贡献分规则</h3>
+        <p class="adm-tip">发布站内邀请码、站外分享、分享标注、有效码被采纳都能获得贡献分。这里设置每种行为的分值，可自定义新增规则。</p>
+        <div id="ruleList" class="gov-list"><div class="adm-empty">加载中…</div></div>
+        <div class="adm-row" style="margin-top:8px">
+          <input class="adm-input adm-grow" id="ruleKey" placeholder="规则标识（英文，如 daily_checkin）">
+          <input class="adm-input" id="ruleName" placeholder="名称" style="max-width:150px">
+          <input class="adm-input" id="rulePoints" type="number" placeholder="分值" style="max-width:90px">
+          <button id="ruleAddBtn">添加规则</button>
+        </div>
+        <div class="adm-row" style="margin-top:8px">
+          <button id="ruleSaveBtn" class="primary">保存规则分值</button>
+          <a class="link" href="https://github.com/Jimeng5Xingchen/xiaodou-codes" target="_blank" rel="noopener" style="font-size:12px;color:var(--dim)">查看源码 →</a>
+        </div>
+        <div class="mmsg" id="ruleMsg"></div>
+      </div>
+
+      <!-- 友链管理 -->
+      <div class="admin-card">
+        <h3>友情链接 <span class="adm-badge" id="linkCount">0</span></h3>
+        <p class="adm-tip">内置友链可编辑或删除。友链按分组展示在「社区找码」页，支持图标文字、描述与排序。</p>
+        <div id="linkList" class="gov-list"><div class="adm-empty">加载中…</div></div>
+        <h4>添加 / 编辑友链</h4>
+        <div class="adm-row">
+          <input class="adm-input" id="linkName" placeholder="名称" style="max-width:150px">
+          <input class="adm-input" id="linkIcon" placeholder="图标字" style="max-width:80px">
+          <input class="adm-input adm-grow" id="linkUrl" placeholder="https://…">
+        </div>
+        <div class="adm-row" style="margin-top:8px">
+          <input class="adm-input adm-grow" id="linkDesc" placeholder="描述">
+          <input class="adm-input" id="linkGroup" placeholder="分组" style="max-width:150px">
+          <input class="adm-input" id="linkSort" type="number" placeholder="排序" style="max-width:80px">
+        </div>
+        <div class="adm-row" style="margin-top:8px">
+          <label class="tp-switch" style="padding:0"><input type="checkbox" id="linkEnabled" checked><span class="tp-switch-box"><span class="tp-switch-knob"></span></span></label>
+          <span style="font-size:12px;color:var(--dim)">启用</span>
+          <button id="linkSaveBtn" class="primary">保存友链</button>
+          <button id="linkResetBtn" hidden>取消编辑</button>
+        </div>
+        <div class="mmsg" id="linkMsg"></div>
+      </div>
+
+      <!-- 第三方授权抓取 -->
+      <div class="admin-card">
+        <h3>第三方授权抓取 <span class="adm-badge" id="grantActiveCount">0</span></h3>
+        <p class="adm-tip">控制是否使用用户授权的 Cookie 抓取需要登录的社区。凭证全程加密，管理员也只能看到脱敏指纹。</p>
+        <label class="tp-switch">
+          <input type="checkbox" id="grantCaptureEnabled">
+          <span class="tp-switch-box"><span class="tp-switch-knob"></span></span>
+          <span class="tp-switch-text">
+            <b>开启第三方授权抓取</b>
+            <i>关闭后采集器完全不接触任何授权凭证，用户授权依然保留但不会被使用</i>
+          </span>
+        </label>
+        <h4>授权有效期</h4>
+        <p class="adm-tip" style="margin-bottom:8px">授权到期后自动失效并清除凭证。保存后对再次保存的授权生效。</p>
+        <div class="adm-row">
+          <select class="adm-select" id="grantTtlDays">
+            <option value="7">7 天</option>
+            <option value="18">18 天</option>
+            <option value="20">20 天</option>
+            <option value="30">30 天（一个月）</option>
+          </select>
+        </div>
+        <h4>平台登录页 / 扫码地址</h4>
+        <p class="adm-tip" style="margin-bottom:8px">配置用户在授权弹窗里看到的登录页与二维码地址。留空则使用内置默认值。</p>
+        <div id="grantPlatformConfig" class="grant-admin-platforms"><div class="adm-empty">加载中…</div></div>
+        <div class="adm-row" style="margin-top:10px">
+          <button id="grantConfigSave" class="primary">保存授权配置</button>
+          <span class="mmsg" id="grantConfigMsg"></span>
+        </div>
+        <h4>当前授权概览</h4>
+        <div id="grantAdminList"><div class="adm-empty">加载中…</div></div>
       </div>
 
       <!-- 用户组 -->
@@ -472,6 +659,9 @@
         <p><b>多源命中 / 回复评论</b>　同一个码被多个来源命中时，会显示「N 源命中」；点击它可查看分别命中了哪些来源、逐条直达原文，
           并展开每个来源下的回复 / 评论内容。</p>
         <p><b>提交邀请码</b>　站内共享码：仅填邀请码、需登录，展示为你分享；站外分享码：可填邀请码或分享链接，自动识别链接来源，别人可一键直达原文。</p>
+        <p><b>开源仓库</b>　本站源码已开源：<a class="link" href="https://github.com/Jimeng5Xingchen/xiaodou-codes" target="_blank" rel="noopener">github.com/Jimeng5Xingchen/xiaodou-codes</a>，欢迎 Star、提 Issue 与贡献代码。</p>
+        <p><b>社区互动</b>　管理员可发布<b>公告</b>（顶部展示）与<b>系统通知</b>（站内消息，有未读角标）；发布站内邀请码、站外分享、补充描述、有效码被采纳都可获得<b>贡献分</b>，规则由管理员设置，「我的账号」可查看分值明细与排名。发布者可编辑自己分享码的描述，其他人可查看。</p>
+        <p><b>友链组</b>　「社区找码」页底部展示友链分组，内置小豆 AI 接力站与本站 GitHub 仓库，管理员可在管理页增删改友链。</p>
         <p><b>关于</b>　本站为个人自用的临时工具，聚合的均为公开可见内容，与豆包 / 字节跳动无任何关联。</p>
         <p><b>状态说明</b>　「官方校验有效」= 豆包官方邀请页接口返回该码存在且未过期；「待确认」= 社区标注可能可用但官方接口未识别；
         「社区反馈已用」= 社区反馈已被使用；「已过期」= 官方接口显示已过期。</p>
@@ -699,6 +889,97 @@
   </div>
 </div>
 
+<!-- 系统通知 / 贡献明细弹窗 -->
+<div class="detail-mask" id="infoMask">
+  <div class="detail-modal">
+    <div class="detail-head">
+      <span class="dc" id="infoTitle">系统通知</span>
+      <button class="mclose" id="infoClose">×</button>
+    </div>
+    <div class="detail-body" id="infoBody"></div>
+  </div>
+</div>
+
+<!-- 第三方授权抓取弹窗 -->
+<div class="mcp-mask" id="grantMask">
+  <div class="mcp-modal" role="dialog" aria-modal="true" aria-labelledby="grantModalTitle">
+    <div class="mcp-modal-head">
+      <div class="mcp-modal-title">
+        <h3 id="grantModalTitle">第三方授权抓取</h3>
+        <p class="mtip">授权后，本站可在抓取时带上你在对应社区的登录态，提升需要登录才能看到的分享命中率。</p>
+      </div>
+      <div class="mcp-modal-head-ops">
+        <span class="mcp-state" id="grantState"><span class="dot"></span>未开启</span>
+        <button class="mclose" id="grantClose" aria-label="关闭">×</button>
+      </div>
+    </div>
+    <div class="mcp-modal-body">
+      <section class="mcp-card grant-card">
+    <div class="grant-intro">
+      授权后，本站可在抓取时带上你在对应社区的登录态，提升需要登录才能看到的分享命中率。
+      <b>凭证经服务端加密保存，前端与管理端都看不到明文</b>；授权到期会自动失效。
+    </div>
+
+    <div class="grant-switchline">
+      <label class="tp-switch" style="padding:0">
+        <input type="checkbox" id="grantCaptureToggle">
+        <span class="tp-switch-box"><span class="tp-switch-knob"></span></span>
+      </label>
+      <span>允许使用授权抓取（管理员配置）</span>
+    </div>
+
+    <div id="grantPlatformList" class="grant-platforms">
+      <div class="mcp-empty">加载中…</div>
+    </div>
+
+    <div class="grant-editor" id="grantEditor" hidden>
+      <div class="grant-editor-head">
+        <button type="button" class="mini" id="grantBack">← 返回平台列表</button>
+        <b id="grantEditorName">—</b>
+      </div>
+      <p class="grant-hint" id="grantHint"></p>
+
+      <div class="grant-steps">
+        <div class="grant-step">
+          <b>1. 登录目标平台</b>
+          <div class="grant-loginbox">
+            <iframe id="grantFrame" title="第三方登录页" referrerpolicy="no-referrer"
+                    sandbox="allow-forms allow-scripts allow-same-origin allow-popups"></iframe>
+            <div class="grant-frame-fallback" id="grantFrameFallback" hidden>
+              <p>该平台禁止在页面内嵌登录，请在新窗口完成登录。</p>
+              <button type="button" class="mini" id="grantOpenLogin">在新窗口打开登录页</button>
+            </div>
+          </div>
+          <div class="grant-qrbox" id="grantQrBox" hidden>
+            <b>支持扫码：用手机 App 扫描二维码授权</b>
+            <img id="grantQrImg" alt="扫码授权二维码">
+            <button type="button" class="mini" id="grantOpenQr">在新窗口打开扫码页</button>
+          </div>
+        </div>
+
+        <div class="grant-step">
+          <b>2. 粘贴授权凭证</b>
+          <p class="grant-hint">登录成功后，从浏览器开发者工具或 Cookie 管理器复制该站点的 Cookie / Token，粘贴到下方。提交后立即加密保存，本站不会回显。</p>
+          <input type="text" id="grantSecret" placeholder="粘贴 Cookie 或 Token（加密保存，不会回显）" autocomplete="off" spellcheck="false">
+          <input type="text" id="grantLoginName" placeholder="授权账号名（选填，便于识别）" maxlength="60">
+          <div class="mrow" style="margin-top:8px">
+            <button type="button" class="primary" id="grantSave">加密保存授权</button>
+            <button type="button" id="grantRevoke">撤销授权</button>
+          </div>
+          <div class="mmsg" id="grantMsg"></div>
+        </div>
+      </div>
+    </div>
+
+    <p class="grant-note">
+      授权凭证只在「你粘贴时」与「本站抓取时」短暂出现在内存中，数据库仅保存密文与脱敏指纹。
+      你有完全的控制权：随时可撤销，撤销会立即清除凭证。
+    </p>
+      </section>
+    </div>
+  </div>
+</div>
+
 <!-- UI 控制组件：外观 / 主题 / 毛玻璃 / 胶囊 / 安卓11风格（独立模块） -->
 <script>
 (function(){
@@ -713,6 +994,8 @@
   load('js/ui-control.js');
   load('js/admin.js');
   load('js/mcp.js');
+  load('js/grant.js');
+  load('js/community.js');
 })();
 </script>
 <script>
@@ -889,6 +1172,21 @@ function render(){
       ? '<span class="tag cat-site">站内分享</span>'
       : (categoryOf(c)==='external'?'<span class="tag cat-external">站外分享</span>':'');
     const srcTag = isSite ? '' : `<span class="tag src">${c.source_label||'未知来源'}</span>`;
+    // 邀请名额（仅站内分享码）：3 个名额，满了显示"已用完"
+    let inviteTag='', inviteBtn='';
+    if(isSite && c.invite){
+      const iv=c.invite;
+      if(iv.exhausted){
+        inviteTag='<span class="tag invite-full">邀请名额已用完</span>';
+      }else{
+        inviteTag=`<span class="tag invite-left">邀请名额 ${iv.left}/${iv.quota}</span>`;
+        if(!DATA.__static){
+          if(iv.usedByMe) inviteBtn=`<button class="mini invite-done" disabled>已使用</button>`;
+          else if(ME) inviteBtn=`<button class="mini invite-use" data-use="${c.code}">我要使用</button>`;
+          else inviteBtn=`<button class="mini" data-need-login="use">登录后使用</button>`;
+        }
+      }
+    }
     return `<div class="item">
       <div><div class="code" data-code="${c.code}" title="点击复制">${c.code}</div>
         ${bad?'<span class="tag used" style="margin-top:5px">你标记为不可用</span>':''}</div>
@@ -897,13 +1195,15 @@ function render(){
           <span class="tag ${c.status}">${statusText(c.status)}</span>
           ${catTag}${srcTag}
           ${c.sharer && c.sharer.name?`<span class="sharer" title="${escapeHtml(c.sharer.emailMasked||'')}"><span class="g">${c.sharer.gender==='male'?'♂':c.sharer.gender==='female'?'♀':''}</span>由 ${escapeHtml(c.sharer.name)} 分享</span>`:''}
-          ${extra}
+          ${extra}${inviteTag}
           ${c.reply_count?`<span class="tag hits-btn" data-detail="${c.code}" title="点击查看回复">${c.reply_count} 条回复</span>`:''}
           ${(c.hits&&c.hits.length>1)||c.seen_count>1?`<span class="tag hits-btn" data-detail="${c.code}" title="点击查看命中的来源">${c.hits&&c.hits.length>1?c.hits.length:c.seen_count} 源命中</span>`:''}
         </div>
         <div class="desc" title="${(c.title||'').replace(/"/g,'&quot;')}">${c.title?c.title.replace(/</g,'&lt;'):''} ${c.author?`<b>@${c.author}</b>`:''} ${age}</div>
+        ${c.description?`<div class="code-desc" title="分享者描述">📝 ${escapeHtml(c.description)}</div>`:''}
       </div>
       <div class="right">${link}
+        ${inviteBtn}
         <button class="mini ${bad?'on':''}" data-tried="${c.code}">${bad?'标记不可用':'标记不可用'}</button>
       </div></div>`;
   }).join('');
@@ -913,7 +1213,26 @@ function render(){
     if(tried.has(c)){ tried.delete(c); toast('已取消标记'); } else { tried.add(c); toast('已标记为不可用'); }
     saveTried(); render();
   });
+  list.querySelectorAll('[data-use]').forEach(el=>el.onclick=()=>useInviteCode(el.dataset.use,el));
+  list.querySelectorAll('[data-need-login="use"]').forEach(el=>el.onclick=()=>{
+    toast('请先登录后再使用邀请码');
+    const acc=document.querySelector('[data-page="account"]'); if(acc) acc.click();
+  });
   list.querySelectorAll('[data-detail]').forEach(el=>el.onclick=()=>openDetail(el.dataset.detail));
+}
+
+// ---- 邀请名额：使用一个站内邀请码 ----
+async function useInviteCode(code, btn){
+  if(!TOKEN){ toast('请先登录后再使用邀请码'); return; }
+  if(btn){ btn.disabled=true; btn.textContent='处理中…'; }
+  try{
+    const r=await apiFetch('/api/code/use',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});
+    const j=await r.json();
+    if(!j.ok){ toast(j.error||'使用失败'); }
+    else{ toast(j.message||'使用成功'); }
+    // 用后端返回的最新名额状态就地更新，避免整页刷新闪烁
+    await load();
+  }catch(e){ toast('网络错误，请稍后重试'); await load(); }
 }
 
 // ---- 今日码池推荐 ----
@@ -962,10 +1281,30 @@ function openDetail(code){
   $('#detailCode').textContent=c.code;
   const hits=c.hits||[];
   let html='';
+  // 邀请名额（站内分享码）
+  if(c.category==='site' && c.invite){
+    const iv=c.invite;
+    let bar='';
+    for(let i=0;i<iv.quota;i++) bar+=`<span class="invite-dot ${i<iv.used?'filled':''}"></span>`;
+    let action='';
+    if(!DATA.__static && !iv.exhausted && !iv.usedByMe){
+      action=ME?`<button class="btn btn-sm invite-use" id="detailUseBtn" data-code="${escapeHtml(c.code)}">我要使用这个邀请码</button>`
+               :`<button class="btn btn-sm" id="detailLoginUse">登录后使用</button>`;
+    }
+    html+=`<div class="detail-invite ${iv.exhausted?'full':''}">
+      <div class="di-h"><b>邀请名额</b><span>${iv.used}/${iv.quota} 已使用${iv.exhausted?' · 已用完':''}</span></div>
+      <div class="di-dots">${bar}</div>
+      ${iv.usedByMe?'<div class="di-note">你已使用过这个邀请码</div>':''}
+      ${action}
+    </div>`;
+  }
+  if(c.description){
+    html+='<div class="detail-desc"><b>分享者描述</b><p>'+escapeHtml(c.description)+'</p></div>';
+  }
   if(!hits.length){
-    html='<div class="detail-empty">暂无来源详情</div>';
+    html+='<div class="detail-empty">暂无来源详情</div>';
   }else{
-    html='<div class="detail-tip">该邀请码在以下 '+hits.length+' 个来源被发现，点击来源可直达原文：</div>';
+    html+='<div class="detail-tip">该邀请码在以下 '+hits.length+' 个来源被发现，点击来源可直达原文：</div>';
     hits.forEach(h=>{
       const comments=h.comments||[];
       const link=h.url?`<a class="hit-link" href="${escapeHtml(h.url)}" target="_blank" rel="noopener">查看原文 →</a>`:'';
@@ -990,6 +1329,11 @@ function openDetail(code){
     });
   }
   $('#detailBody').innerHTML=html;
+  const du=$('#detailUseBtn');
+  if(du) du.onclick=()=>useInviteCode(du.dataset.code,du);
+  const dl=$('#detailLoginUse');
+  if(dl) dl.onclick=()=>{ closeDetail(); toast('请先登录后再使用邀请码');
+    const acc=document.querySelector('[data-page="account"]'); if(acc) acc.click(); };
   $('#detailMask').classList.add('show');
 }
 function closeDetail(){ $('#detailMask').classList.remove('show'); }
@@ -1129,6 +1473,10 @@ function renderAccount(){
   if(ps){ ps.textContent = ME.has_password?'已设置':'未设置'; ps.style.color = ME.has_password?'var(--ok)':'var(--dim)'; }
   document.querySelectorAll('#genderRow button').forEach(b=>b.classList.toggle('on', b.dataset.g===(ME.gender||'')));
   renderMyShares();
+  // 社区治理：通知角标 + 贡献分
+  if(window.XDCommunity){ window.XDCommunity.refreshNotices(); window.XDCommunity.refreshContribution(); }
+  // 第三方授权抓取（独立模块）
+  if(window.XDGrant) window.XDGrant.load();
   // AI / MCP 授权区块（独立模块）
   if(window.XDMCP) window.XDMCP.load();
 }
@@ -1144,21 +1492,42 @@ function renderMyShares(){
   const LIMIT=20;
   const showAll=myShareAll;
   const rows=showAll?list:list.slice(0,LIMIT);
-  const body=rows.map(c=>`<tr>
+  const body=rows.map(c=>{
+    const iv=c.invite;
+    const inviteCell=iv
+      ? `<span class="invite-count ${iv.exhausted?'full':''}">${iv.used}/${iv.quota}${iv.exhausted?' 已满':''}</span>`
+      : '<span class="tst">—</span>';
+    return `<tr>
     <td><span class="tcode" data-mcode="${c.code}" title="点击复制">${escapeHtml(c.code)}</span></td>
     <td><span class="tst ${c.status}">${statusText(c.status)}</span></td>
-    <td class="tsrc">${escapeHtml(c.category==='site'?'站内分享':(c.source_label||''))}</td>
+    <td class="tdesc"><span class="desc-text">${escapeHtml(c.description||'—')}</span><button class="desc-edit" data-dcode="${c.code}" title="编辑描述">编辑</button></td>
+    <td class="tinvite">${inviteCell}</td>
     <td class="ttime">${escapeHtml((c.posted_at||'').slice(5,16)||'—')}</td>
-    <td class="tact">${c.source_url?`<a class="link" href="${escapeHtml(c.source_url)}" target="_blank" rel="noopener">原文 →</a>`:''}</td>
-  </tr>`).join('');
+    <td class="tact"><button class="mini" data-detail="${c.code}">详情</button></td>
+  </tr>`;}).join('');
   box.innerHTML=`<div class="share-wrap"><table class="shares-table">
-      <thead><tr><th>邀请码</th><th>状态</th><th>来源</th><th>时间</th><th></th></tr></thead>
+      <thead><tr><th>邀请码</th><th>状态</th><th>描述</th><th>邀请使用</th><th>时间</th><th></th></tr></thead>
       <tbody>${body}</tbody>
     </table></div>
     ${list.length>LIMIT?`<button class="fold-more" id="myShareMore">${showAll?'收起，只看前 20 个':`展开全部 ${list.length} 个`}</button>`:''}`;
   box.querySelectorAll('[data-mcode]').forEach(el=>el.onclick=()=>copyCode(el.dataset.mcode,el));
+  box.querySelectorAll('[data-detail]').forEach(el=>el.onclick=()=>openDetail(el.dataset.detail));
+  box.querySelectorAll('[data-dcode]').forEach(el=>el.onclick=()=>editDescription(el.dataset.dcode));
   const more=$('#myShareMore');
   if(more) more.onclick=()=>{ myShareAll=!myShareAll; renderMyShares(); };
+}
+
+async function editDescription(code){
+  const c=(DATA.codes||[]).find(x=>x.code===code);
+  const cur=c&&c.description?c.description:'';
+  const val=window.prompt('为邀请码 '+code+' 添加/编辑描述（其他人可见，最多 300 字）：',cur);
+  if(val===null) return;
+  try{
+    const r=await apiFetch('/api/contribution/description',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,description:val})});
+    const j=await r.json();
+    if(j.ok){ toast('描述已保存'); load(); }
+    else toast(j.error||'保存失败');
+  }catch(e){ toast('保存失败，请重试'); }
 }
 async function doLogout(){
   try{ await apiFetch('/api/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+TOKEN}}); }catch(e){}
@@ -1349,6 +1718,14 @@ waitModule('XDUI', m=>m.init());
 // ---- AI / MCP 授权模块（static/js/mcp.js）----
 // 负责连接地址 / 连接 Token、令牌增删、浏览器远端授权、客户端配置导出。
 waitModule('XDMCP', m=>m.init());
+
+// ---- 第三方授权抓取模块（static/js/grant.js）----
+// 负责授权弹窗、平台登录页内嵌、凭证加密提交与状态展示。
+waitModule('XDGrant', m=>m.init());
+
+// ---- 社区治理模块（static/js/community.js）----
+// 负责公告、友链组、系统通知与贡献分展示。
+waitModule('XDCommunity', m=>m.init());
 
 // ---- 我分享的邀请码：折叠 / 展开 ----
 $('#myShareHead').onclick=()=>{ $('#myShareFold').classList.toggle('open'); };

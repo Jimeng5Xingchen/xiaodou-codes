@@ -177,7 +177,7 @@ def check_email_allowed(email: str) -> tuple[bool, str]:
     if not allow_special_email() and not _PLAIN_EMAIL_RE.match(email):
         return False, "当前不允许使用含特殊符号的邮箱（如 + % 等）"
     whitelist = email_whitelist()
-    if whitelist and not _email_in_whitelist(email, whitelist):
+    if (whitelist or whitelist_only()) and not _email_in_whitelist(email, whitelist):
         return False, "该邮箱不在允许注册的白名单内"
     return True, ""
 
@@ -185,6 +185,15 @@ def check_email_allowed(email: str) -> tuple[bool, str]:
 def registration_enabled() -> bool:
     """是否开放新用户注册（管理端可关闭）。"""
     return store.get_setting("registration_enabled", "1") != "0"
+
+
+def whitelist_only() -> bool:
+    """是否仅允许白名单邮箱注册（管理端可开启）。
+
+    开启后：所有注册邮箱都必须在白名单内；未命中一律拒绝（包括已有用户之外的任何新邮箱）。
+    关闭时：白名单仅约束「尚未注册」的邮箱，已有用户不受限（原有行为）。
+    """
+    return store.get_setting("whitelist_only", "0") == "1"
 
 
 def send_code(email: str, purpose: str = "login") -> dict[str, Any]:
@@ -196,13 +205,15 @@ def send_code(email: str, purpose: str = "login") -> dict[str, Any]:
     if purpose in ("login", "change_email") and not allow_special_email():
         if not _PLAIN_EMAIL_RE.match(email):
             return {"ok": False, "error": "当前不允许使用含特殊符号的邮箱（如 + % 等）"}
-    # 白名单只约束「尚未注册」的邮箱，避免把已有用户挡在门外
+    # 白名单校验：严格模式下所有邮箱都必须在白名单内；
+    # 普通模式下只约束「尚未注册」的邮箱，避免把已有用户挡在门外。
     if purpose in ("login", "change_email"):
         whitelist = email_whitelist()
-        if whitelist and not _email_in_whitelist(email, whitelist):
+        strict = whitelist_only()
+        if (whitelist or strict) and not _email_in_whitelist(email, whitelist):
             with _db() as c2:
                 exists = c2.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone()
-            if not exists:
+            if strict or not exists:
                 return {"ok": False, "error": "该邮箱不在允许注册的白名单内"}
     now = int(time.time())
     with _lock, _db() as conn:
@@ -678,6 +689,12 @@ def delete_account(token: str, password: str = "") -> dict[str, Any]:
         conn.execute("DELETE FROM submissions WHERE user_id=?", (user["id"],))
         conn.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
         conn.execute("DELETE FROM codes WHERE email=?", (user["email"],))
+    # 清除第三方授权凭证：必须在上面的事务关闭后执行，避免嵌套连接死锁
+    try:
+        import grants as _grants
+        _grants.revoke_all_for_user(user["id"])
+    except Exception:
+        pass
     return {"ok": True, "message": "账号已注销，相关资料与分享记录已清除"}
 
 

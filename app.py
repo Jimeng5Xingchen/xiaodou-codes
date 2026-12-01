@@ -29,6 +29,10 @@ from fastapi.staticfiles import StaticFiles
 import auth
 import admin
 import collector
+import community
+import grants
+import usecodes
+import db as store
 import mailer
 import mcp_server
 import mcp_store
@@ -47,6 +51,7 @@ _submitted: dict[str, dict] = {}
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     auth.init_db()
+    community.seed_builtin_links()
     _load_submitted()
     cached = _read_cache()
     if cached:
@@ -154,6 +159,7 @@ def _submitted_records() -> list:
                 status_note="用户提交，官方接口校验有效",
                 verified=True,
                 extra={"user_submitted": True},
+                description=info.get("description", ""),
                 sharer=sharer,
                 expire_at=int(info.get("expire_at") or 0),
                 category=category,
@@ -234,6 +240,8 @@ def refresh() -> None:
             return
         _refreshing = True
     try:
+        # 第三方授权抓取：开关关闭时传空字典，采集器完全不接触凭证
+        collector.set_auth_cookies(grants.collect_cookies())
         payload = collector.run_once(user_records=_submitted_records())
         with _lock:
             _state.clear()
@@ -272,7 +280,7 @@ app.mount("/img", StaticFiles(directory=os.path.join(STATIC_DIR, "img")), name="
 
 
 @app.get("/api/codes")
-def api_codes() -> Response:
+def api_codes(request: Request) -> Response:
     with _lock:
         payload = dict(_state)
     payload["refreshing"] = _refreshing
@@ -288,6 +296,23 @@ def api_codes() -> Response:
         }
         for key, name, template, _ in collector.COMMUNITY_SEARCHES
     ]
+    # 邀请名额使用情况：按当前用户附加 used/quota/left/exhausted/usedByMe
+    # 只对站内分享码附加（名额机制针对站内码），避免站外/采集码显示无关字段
+    try:
+        codes = payload.get("codes") or []
+        user = auth.user_by_token(_token_from(request))
+        uid = int(user["id"]) if user else 0
+        site_codes = [
+            str(c.get("code") or "") for c in codes
+            if (c.get("category") == "site" or c.get("sharer"))
+        ]
+        usage = usecodes.stats(site_codes, uid)
+        for c in codes:
+            code = str(c.get("code") or "")
+            if code in usage:
+                c["invite"] = usage[code]
+    except Exception:
+        pass
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
@@ -534,6 +559,209 @@ async def api_delete_account(request: Request) -> Response:
 
 
 # ---------------------------------------------------------------------------
+# 社区治理：公告 / 友链 / 贡献榜（公开）
+# ---------------------------------------------------------------------------
+
+@app.get("/api/announcements")
+def api_announcements() -> Response:
+    """公开公告列表。"""
+    return JSONResponse({"ok": True, "announcements": community.list_announcements(public_only=True)})
+
+
+@app.get("/api/links")
+def api_links() -> Response:
+    """公开友链（按分组）。"""
+    return JSONResponse({"ok": True, "groups": community.grouped_links()})
+
+
+@app.get("/api/leaderboard")
+def api_leaderboard(request: Request) -> Response:
+    """贡献榜（支持 ?limit= 调整条数，上限 100）。"""
+    try:
+        limit = int(request.query_params.get("limit") or 20)
+    except (TypeError, ValueError):
+        limit = 20
+    return JSONResponse({"ok": True, "items": community.leaderboard(limit)})
+
+
+# ---------------------------------------------------------------------------
+# 系统通知（用户端）
+# ---------------------------------------------------------------------------
+
+@app.get("/api/notices")
+def api_notices(request: Request) -> Response:
+    user = auth.user_by_token(_token_from(request))
+    if not user:
+        return JSONResponse({"ok": False, "error": "请先登录"}, status_code=401)
+    return JSONResponse({
+        "ok": True,
+        "notices": community.list_notices(user["id"]),
+        "unread": community.unread_count(user["id"]),
+    })
+
+
+@app.post("/api/notices/read")
+async def api_notices_read(request: Request) -> Response:
+    user = auth.user_by_token(_token_from(request))
+    if not user:
+        return JSONResponse({"ok": False, "error": "请先登录"}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    notice_id = int(body.get("noticeId") or 0) if isinstance(body, dict) else 0
+    return JSONResponse(community.mark_notice_read(user["id"], notice_id))
+
+
+# ---------------------------------------------------------------------------
+# 贡献分（用户端）
+# ---------------------------------------------------------------------------
+
+@app.get("/api/contribution")
+def api_contribution(request: Request) -> Response:
+    user = auth.user_by_token(_token_from(request))
+    if not user:
+        return JSONResponse({"ok": False, "error": "请先登录"}, status_code=401)
+    return JSONResponse({"ok": True, **community.contribution_view(user["id"])})
+
+
+@app.post("/api/contribution/description")
+async def api_description(request: Request) -> Response:
+    """发布者编辑自己分享的码描述。"""
+    user = auth.user_by_token(_token_from(request))
+    if not user:
+        return JSONResponse({"ok": False, "error": "请先登录"}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是合法 JSON"}, status_code=400)
+    result = community.set_description(
+        user["id"],
+        str(body.get("code") or ""),
+        str(body.get("description") or ""),
+    )
+    if result.get("ok"):
+        threading.Thread(target=refresh, daemon=True).start()
+    return JSONResponse(result)
+
+
+# ---------------------------------------------------------------------------
+# 邀请码使用名额（用户端）
+# ---------------------------------------------------------------------------
+
+def _is_site_code(code: str) -> bool:
+    """判断某个码是否为站内分享码（名额机制只针对站内码）。"""
+    info = _submitted.get(code) or {}
+    if info.get("share_type") == "site":
+        return True
+    # 兼容旧数据：无 share_type 但无来源链接、有分享者的按站内处理
+    if not info.get("source_url") and info.get("user_id"):
+        return True
+    # 从当前列表兜底判断
+    with _lock:
+        for c in _state.get("codes") or []:
+            if str(c.get("code") or "") == code:
+                return c.get("category") == "site" or bool(c.get("sharer"))
+    return False
+
+
+@app.post("/api/code/use")
+async def api_code_use(request: Request) -> Response:
+    """用户使用（邀请）一个站内邀请码，占用一个名额。"""
+    user = auth.user_by_token(_token_from(request))
+    if not user:
+        return JSONResponse({"ok": False, "error": "请先登录后再使用邀请码"}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是合法 JSON"}, status_code=400)
+    code = str(body.get("code") or "").strip().upper()[:20]
+    if not code:
+        return JSONResponse({"ok": False, "error": "邀请码不能为空"}, status_code=400)
+    if not _is_site_code(code):
+        return JSONResponse({"ok": False, "error": "该邀请码不参与邀请名额，或已不存在"})
+
+    result = usecodes.record_use(code, user["id"])
+    # 首次成功使用：给分享者发放贡献分
+    if result.get("ok") and result.get("changed"):
+        info = _submitted.get(code) or {}
+        owner = int(info.get("user_id") or 0)
+        if not owner:
+            # 从 submissions 表兜底查分享者
+            with store.db() as conn:
+                row = conn.execute(
+                    "SELECT user_id FROM submissions WHERE code=? ORDER BY id DESC LIMIT 1",
+                    (code,),
+                ).fetchone()
+                owner = int(row["user_id"] or 0) if row else 0
+        if owner and owner != int(user["id"]):
+            community.award(owner, "code_used", f"邀请码 {code} 被成功使用", code)
+    return JSONResponse(result)
+
+
+@app.get("/api/code/usage")
+def api_code_usage(request: Request) -> Response:
+    """当前用户已使用的码 + 名额配置。"""
+    user = auth.user_by_token(_token_from(request))
+    uid = int(user["id"]) if user else 0
+    return JSONResponse({
+        "ok": True,
+        "quota": usecodes.quota(),
+        "myUsedCodes": usecodes.my_used_codes(uid),
+    })
+
+
+# ---------------------------------------------------------------------------
+# 第三方授权抓取（用户端）
+#
+# 注意：所有响应只包含状态与脱敏指纹，绝不包含凭证密文或明文。
+# ---------------------------------------------------------------------------
+
+@app.get("/api/grants")
+def api_grants_list(request: Request) -> Response:
+    """当前用户的授权列表（含平台目录，脱敏）。"""
+    user = auth.user_by_token(_token_from(request))
+    if not user:
+        return JSONResponse({"ok": False, "error": "请先登录"}, status_code=401)
+    return JSONResponse({
+        "ok": True,
+        "grants": grants.list_grants(user["id"]),
+        "platforms": grants.platforms(),
+        "ttlDays": grants.ttl_days(),
+        "captureEnabled": grants.capture_enabled(),
+    })
+
+
+@app.post("/api/grants")
+async def api_grants_save(request: Request) -> Response:
+    """保存授权凭证（服务端加密入库，前端不再回传明文）。"""
+    user = auth.user_by_token(_token_from(request))
+    if not user:
+        return JSONResponse({"ok": False, "error": "请先登录"}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是合法 JSON"}, status_code=400)
+    result = grants.save_grant(
+        user["id"],
+        str(body.get("platform") or ""),
+        str(body.get("secret") or ""),
+        str(body.get("loginName") or ""),
+        str(body.get("authMode") or "cookie"),
+    )
+    return JSONResponse(result)
+
+
+@app.delete("/api/grants/{platform}")
+def api_grants_revoke(platform: str, request: Request) -> Response:
+    """撤销某平台授权并清除凭证。"""
+    user = auth.user_by_token(_token_from(request))
+    if not user:
+        return JSONResponse({"ok": False, "error": "请先登录"}, status_code=401)
+    return JSONResponse(grants.revoke_grant(user["id"], platform))
+
+
+# ---------------------------------------------------------------------------
 # 管理端 API
 # ---------------------------------------------------------------------------
 
@@ -551,7 +779,139 @@ def api_admin_overview(request: Request) -> Response:
     _, err = _require_admin(request)
     if err:
         return err
-    return JSONResponse(admin.get_settings_view())
+    view = admin.get_settings_view()
+    view["grantConfig"] = grants.admin_view()
+    view["grantStats"] = grants.admin_grant_stats()
+    view["announcements"] = community.list_announcements()
+    view["notices"] = community.list_notices(admin=True)
+    view["links"] = community.list_links()
+    view["contributionRules"] = community.contribution_rules()
+    view["inviteQuota"] = usecodes.quota()
+    return JSONResponse(view)
+
+
+@app.post("/api/admin/invite-quota")
+async def api_admin_invite_quota(request: Request) -> Response:
+    """保存每个邀请码的邀请名额上限。"""
+    _, err = _require_admin(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是合法 JSON"}, status_code=400)
+    return JSONResponse(usecodes.set_quota(body.get("quota")))
+
+
+@app.post("/api/admin/grants/config")
+async def api_admin_grants_config(request: Request) -> Response:
+    """保存第三方授权抓取配置（开关 / 有效期 / 平台目录）。"""
+    _, err = _require_admin(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是合法 JSON"}, status_code=400)
+    return JSONResponse(grants.update_admin_config(body))
+
+
+@app.get("/api/admin/grants")
+def api_admin_grants(request: Request) -> Response:
+    """管理端查看授权概览（脱敏，无凭证）。"""
+    _, err = _require_admin(request)
+    if err:
+        return err
+    return JSONResponse({"ok": True, **grants.admin_grant_stats()})
+
+
+@app.delete("/api/admin/grants/{grant_id}")
+def api_admin_revoke_grant(grant_id: int, request: Request) -> Response:
+    """管理员强制撤销某条授权。"""
+    _, err = _require_admin(request)
+    if err:
+        return err
+    return JSONResponse(grants.revoke_grant_by_id(grant_id))
+
+
+# ---- 公告 ----
+
+@app.post("/api/admin/announcements")
+async def api_admin_save_announcement(request: Request) -> Response:
+    _, err = _require_admin(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是合法 JSON"}, status_code=400)
+    return JSONResponse(community.save_announcement(body))
+
+
+@app.delete("/api/admin/announcements/{item_id}")
+def api_admin_delete_announcement(item_id: int, request: Request) -> Response:
+    _, err = _require_admin(request)
+    if err:
+        return err
+    return JSONResponse(community.delete_announcement(item_id))
+
+
+# ---- 系统通知 ----
+
+@app.post("/api/admin/notices")
+async def api_admin_save_notice(request: Request) -> Response:
+    _, err = _require_admin(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是合法 JSON"}, status_code=400)
+    return JSONResponse(community.save_notice(body))
+
+
+@app.delete("/api/admin/notices/{item_id}")
+def api_admin_delete_notice(item_id: int, request: Request) -> Response:
+    _, err = _require_admin(request)
+    if err:
+        return err
+    return JSONResponse(community.delete_notice(item_id))
+
+
+# ---- 友链 ----
+
+@app.post("/api/admin/links")
+async def api_admin_save_link(request: Request) -> Response:
+    _, err = _require_admin(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是合法 JSON"}, status_code=400)
+    return JSONResponse(community.save_link(body))
+
+
+@app.delete("/api/admin/links/{item_id}")
+def api_admin_delete_link(item_id: int, request: Request) -> Response:
+    _, err = _require_admin(request)
+    if err:
+        return err
+    return JSONResponse(community.delete_link(item_id))
+
+
+# ---- 贡献分规则 ----
+
+@app.post("/api/admin/contribution/rules")
+async def api_admin_contribution_rules(request: Request) -> Response:
+    _, err = _require_admin(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是合法 JSON"}, status_code=400)
+    return JSONResponse(community.update_contribution_rules(body))
 
 
 @app.post("/api/admin/settings")
@@ -890,6 +1250,7 @@ def process_submit(body: dict, user: dict | None) -> dict:
             "source_url": source_url,
             "author": sharer_name or source,
             "title": f"{sharer_name or source}分享" if share_type == "external" else sharer_name or source,
+            "description": str(body.get("description") or "").strip()[:300],
             "posted_at": now,
             "expire_at": int(res.get("expire_at") or 0),
             "user_id": user["id"] if user else 0,
@@ -897,10 +1258,15 @@ def process_submit(body: dict, user: dict | None) -> dict:
         added.append(code)
     if added:
         _save_submitted()
-        # 记录到登录用户名下（匿名提交则跳过，不影响主流程）
+        # 记录到登录用户名下 + 发放贡献分（匿名提交则跳过，不影响主流程）
         if is_logged_in:
             for code in added:
                 auth.record_submission_for_user(user, code, source)
+                community.award(user["id"], "site_publish" if share_type == "site" else "external_share",
+                                f"{'站内共享' if share_type == 'site' else '站外分享'} {code}", code)
+                community.award(user["id"], "code_verified", f"官方校验有效 {code}", code)
+            if str(body.get("description") or "").strip():
+                community.award(user["id"], "share_mark", "分享时补充描述", added[0])
         # 立即重算一次结果，让新码马上出现在列表
         threading.Thread(target=refresh, daemon=True).start()
 

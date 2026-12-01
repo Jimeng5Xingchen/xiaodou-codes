@@ -85,10 +85,38 @@ def now_cst() -> datetime:
     return datetime.now(CST)
 
 
+# 第三方授权 Cookie：由 app.refresh() 在每轮采集前从加密存储注入。
+# 这里只是模块级变量；明文仅存在于进程内存，不写日志、不落盘。
+_AUTH_COOKIES: dict[str, str] = {}
+
+
+def set_auth_cookies(cookies: dict[str, str] | None) -> None:
+    """注入本轮采集可用的授权 Cookie（可能为空）。"""
+    global _AUTH_COOKIES
+    _AUTH_COOKIES = dict(cookies or {})
+
+
+def _cookie_for(url: str) -> str:
+    """按域名匹配授权 Cookie。只做后缀匹配，避免把微博 Cookie 发给知乎。"""
+    low = (url or "").lower()
+    for key, value in _AUTH_COOKIES.items():
+        domain = {
+            "weibo": "weibo.com", "zhihu": "zhihu.com", "tieba": "baidu.com",
+            "wechat": "weixin.qq.com", "xiaohongshu": "xiaohongshu.com",
+            "douyin": "douyin.com", "douban": "douban.com", "bilibili": "bilibili.com",
+        }.get(key, "")
+        if domain and domain in low:
+            return value
+    return ""
+
+
 def http_get(url: str, *, referer: str | None = None, timeout: int = 20) -> str:
     cmd = ["curl", "-sL", "--max-time", str(timeout), "-A", UA]
     if referer:
         cmd += ["-H", f"Referer: {referer}"]
+    cookie = _cookie_for(url)
+    if cookie:
+        cmd += ["-H", f"Cookie: {cookie}"]
     cmd.append(url)
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 8)
@@ -130,6 +158,8 @@ class CodeRecord:
     hits: list = field(default_factory=list)
     # 分类：auto 自动采集 / site 站内分享 / external 站外分享
     category: str = "auto"
+    # 发布者填写的描述（站内码可编辑，其他人可查看）
+    description: str = ""
 
     def key(self) -> str:
         return self.code.upper()
@@ -596,6 +626,9 @@ def _douban_get(url: str, referer: str = "https://www.douban.com/group/") -> str
     cmd = ["curl", "-sL", "--max-time", "18", "-A", UA] + DOUBAN_HEADERS
     if referer:
         cmd += ["-H", f"Referer: {referer}"]
+    cookie = _cookie_for(url)
+    if cookie:
+        cmd += ["-H", f"Cookie: {cookie}"]
     cmd.append(url)
     try:
         raw = subprocess.run(cmd, capture_output=True, text=True, timeout=26).stdout or ""

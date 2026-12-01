@@ -12,7 +12,15 @@
     groups: [],
     mailAccounts: [],
     settings: {},
+    grantConfig: null,
+    grantStats: null,
+    announcements: [],
+    notices: [],
+    links: [],
+    rules: {},
     editingMailId: 0,
+    editingAnnId: 0,
+    editingLinkId: 0,
     loaded: false
   };
 
@@ -78,8 +86,23 @@
     state.settings = j.settings || {};
     state.groups = j.groups || [];
     state.mailAccounts = j.mailAccounts || [];
+    state.grantConfig = j.grantConfig || null;
+    state.grantStats = j.grantStats || null;
+    state.announcements = j.announcements || [];
+    state.notices = j.notices || [];
+    state.links = j.links || [];
+    state.rules = j.contributionRules || {};
+    state.inviteQuota = j.inviteQuota || 3;
 
     renderSettings();
+    var iqInput = $('#inviteQuotaInput');
+    if (iqInput) iqInput.value = state.inviteQuota;
+    renderAnnouncements();
+    renderNotices();
+    renderRules();
+    renderLinks();
+    renderGrantConfig();
+    renderGrantList();
     renderGroups();
     renderMail();
     renderGroupFilter();
@@ -95,6 +118,8 @@
     var s = state.settings || {};
     $('#setAllowSpecial').checked = !!s.allowSpecialEmail;
     $('#setRegEnabled').checked = !!s.registrationEnabled;
+    var wo = $('#setWhitelistOnly');
+    if (wo) wo.checked = !!s.whitelistOnly;
     $('#setWhitelist').value = (s.emailWhitelist || []).join('\n');
   }
 
@@ -106,6 +131,7 @@
       body: {
         allowSpecialEmail: $('#setAllowSpecial').checked,
         registrationEnabled: $('#setRegEnabled').checked,
+        whitelistOnly: $('#setWhitelistOnly').checked,
         emailWhitelist: $('#setWhitelist').value
       }
     });
@@ -117,6 +143,372 @@
       toast('注册策略已保存');
     } else {
       msg('#setMsg', j.error || '保存失败', 'err');
+    }
+  }
+
+  async function saveInviteQuota() {
+    var input = $('#inviteQuotaInput');
+    if (!input) return;
+    var j = await req('/api/admin/invite-quota', {
+      method: 'POST', body: { quota: parseInt(input.value, 10) || 0 }
+    });
+    if (j.ok) {
+      state.inviteQuota = j.quota;
+      msg('#inviteQuotaMsg', '已保存', 'ok');
+      toast('邀请名额已保存');
+    } else {
+      msg('#inviteQuotaMsg', j.error || '保存失败', 'err');
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 站内公告
+  // ------------------------------------------------------------------
+
+  function fmtTime(ts) {
+    if (!ts) return '';
+    var d = new Date(ts * 1000);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
+      String(d.getDate()).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' +
+      String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function renderAnnouncements() {
+    var box = $('#annList');
+    $('#annCount').textContent = state.announcements.length;
+    if (!state.announcements.length) {
+      box.innerHTML = '<div class="adm-empty">暂无公告。</div>';
+      return;
+    }
+    box.innerHTML = state.announcements.map(function (a) {
+      var status = !a.enabled ? '已停用' : (a.pinned ? '置顶' : '正常');
+      return '<div class="gov-item">' +
+        '<div class="gov-main"><b>' + esc(a.title || '（无标题）') + '</b>' +
+        '<span>' + esc(a.content.slice(0, 80)) + (a.content.length > 80 ? '…' : '') + '</span>' +
+        '<span class="gov-time">' + fmtTime(a.createdAt) + ' · ' + status + '</span></div>' +
+        '<div class="gov-ops">' +
+        '<button type="button" class="gov-edit" data-id="' + a.id + '">编辑</button>' +
+        '<button type="button" class="gov-del" data-id="' + a.id + '">删除</button>' +
+        '</div></div>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.gov-edit'), function (b) {
+      b.onclick = function () { editAnnouncement(parseInt(b.getAttribute('data-id'), 10)); };
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('.gov-del'), function (b) {
+      b.onclick = async function () {
+        var j = await req('/api/admin/announcements/' + b.getAttribute('data-id'), { method: 'DELETE' });
+        if (j.ok) { state.announcements = j.announcements; renderAnnouncements(); toast('公告已删除'); }
+      };
+    });
+  }
+
+  function editAnnouncement(id) {
+    var a = state.announcements.filter(function (x) { return x.id === id; })[0];
+    if (!a) return;
+    state.editingAnnId = id;
+    $('#annTitle').value = a.title;
+    $('#annContent').value = a.content;
+    $('#annLink').value = a.link;
+    $('#annLevel').value = a.level;
+    $('#annEnabled').checked = a.enabled;
+    $('#annPinned').checked = a.pinned;
+    $('#annResetBtn').hidden = false;
+    $('#annSaveBtn').textContent = '更新公告';
+    msg('#annMsg', '', '');
+  }
+
+  function resetAnnouncement() {
+    state.editingAnnId = 0;
+    $('#annTitle').value = ''; $('#annContent').value = '';
+    $('#annLink').value = ''; $('#annLevel').value = 'info';
+    $('#annEnabled').checked = true; $('#annPinned').checked = false;
+    $('#annResetBtn').hidden = true;
+    $('#annSaveBtn').textContent = '保存公告';
+    msg('#annMsg', '', '');
+  }
+
+  async function saveAnnouncement() {
+    var body = {
+      id: state.editingAnnId,
+      title: $('#annTitle').value,
+      content: $('#annContent').value,
+      link: $('#annLink').value,
+      level: $('#annLevel').value,
+      enabled: $('#annEnabled').checked,
+      pinned: $('#annPinned').checked
+    };
+    var j = await req('/api/admin/announcements', { method: 'POST', body: body });
+    msg('#annMsg', j.ok ? '公告已保存' : (j.error || '保存失败'), j.ok ? 'ok' : 'err');
+    if (j.ok) { state.announcements = j.announcements; resetAnnouncement(); renderAnnouncements(); }
+  }
+
+  // ------------------------------------------------------------------
+  // 系统通知
+  // ------------------------------------------------------------------
+
+  function renderNotices() {
+    var box = $('#noticeList');
+    $('#noticeCount').textContent = state.notices.length;
+    if (!state.notices.length) {
+      box.innerHTML = '<div class="adm-empty">暂无通知。</div>';
+      return;
+    }
+    box.innerHTML = state.notices.map(function (n) {
+      var who = n.audience === 'all' ? '全体用户' : ('用户 #' + n.targetUserId);
+      return '<div class="gov-item">' +
+        '<div class="gov-main"><b>' + esc(n.title || '（无标题）') + '</b>' +
+        '<span>' + esc(n.content.slice(0, 80)) + (n.content.length > 80 ? '…' : '') + '</span>' +
+        '<span class="gov-time">' + who + ' · ' + fmtTime(n.createdAt) + '</span></div>' +
+        '<div class="gov-ops"><button type="button" class="gov-del" data-id="' + n.id + '">删除</button></div>' +
+        '</div>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.gov-del'), function (b) {
+      b.onclick = async function () {
+        var j = await req('/api/admin/notices/' + b.getAttribute('data-id'), { method: 'DELETE' });
+        if (j.ok) { state.notices = j.notices; renderNotices(); toast('通知已删除'); }
+      };
+    });
+  }
+
+  async function saveNotice() {
+    var j = await req('/api/admin/notices', {
+      method: 'POST',
+      body: {
+        title: $('#noticeTitle').value,
+        content: $('#noticeContent').value,
+        audience: $('#noticeAudience').value,
+        targetUserId: $('#noticeTarget').value
+      }
+    });
+    msg('#noticeMsg', j.ok ? '通知已发布' : (j.error || '发布失败'), j.ok ? 'ok' : 'err');
+    if (j.ok) {
+      state.notices = j.notices;
+      $('#noticeTitle').value = ''; $('#noticeContent').value = '';
+      renderNotices();
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 贡献分规则
+  // ------------------------------------------------------------------
+
+  function renderRules() {
+    var box = $('#ruleList');
+    var keys = Object.keys(state.rules || {});
+    if (!keys.length) { box.innerHTML = '<div class="adm-empty">暂无规则。</div>'; return; }
+    box.innerHTML = keys.map(function (k) {
+      var r = state.rules[k];
+      return '<div class="gov-item rule-item">' +
+        '<div class="gov-main"><b>' + esc(r.name || k) + '</b>' +
+        '<span>' + esc(r.desc || k) + '</span>' +
+        '<span class="gov-time">' + esc(k) + '</span></div>' +
+        '<div class="gov-ops">' +
+        '<input type="number" class="rule-points" data-key="' + esc(k) + '" value="' + r.points + '" title="分值">' +
+        '<button type="button" class="gov-del" data-key="' + esc(k) + '">删除</button>' +
+        '</div></div>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.gov-del'), function (b) {
+      b.onclick = function () {
+        var k = b.getAttribute('data-key');
+        delete state.rules[k];
+        renderRules();
+      };
+    });
+  }
+
+  function collectRules() {
+    var rules = {};
+    Array.prototype.forEach.call(document.querySelectorAll('#ruleList .rule-item'), function (row) {
+      var key = row.querySelector('.rule-points').getAttribute('data-key');
+      var nameEl = row.querySelector('.gov-main b');
+      var descEl = row.querySelector('.gov-main span');
+      rules[key] = {
+        name: nameEl ? nameEl.textContent : key,
+        desc: descEl ? descEl.textContent : '',
+        points: parseInt(row.querySelector('.rule-points').value, 10) || 0
+      };
+    });
+    return rules;
+  }
+
+  async function saveRules() {
+    var j = await req('/api/admin/contribution/rules', {
+      method: 'POST', body: { rules: collectRules() }
+    });
+    msg('#ruleMsg', j.ok ? '规则已保存' : (j.error || '保存失败'), j.ok ? 'ok' : 'err');
+    if (j.ok) { state.rules = j.rules; renderRules(); }
+  }
+
+  function addRule() {
+    var key = $('#ruleKey').value.trim();
+    var name = $('#ruleName').value.trim();
+    var points = parseInt($('#rulePoints').value, 10);
+    if (!key || !name || isNaN(points)) { toast('请填写规则标识、名称与分值'); return; }
+    if (state.rules[key]) { toast('该规则标识已存在'); return; }
+    state.rules[key] = { name: name, desc: '自定义规则', points: points };
+    $('#ruleKey').value = ''; $('#ruleName').value = ''; $('#rulePoints').value = '';
+    renderRules();
+  }
+
+  // ------------------------------------------------------------------
+  // 友链管理
+  // ------------------------------------------------------------------
+
+  function renderLinks() {
+    var box = $('#linkList');
+    $('#linkCount').textContent = state.links.length;
+    if (!state.links.length) { box.innerHTML = '<div class="adm-empty">暂无友链。</div>'; return; }
+    box.innerHTML = state.links.map(function (l) {
+      return '<div class="gov-item">' +
+        '<div class="gov-main"><b>' + esc(l.name) + (l.builtin ? ' <span class="gov-tag">内置</span>' : '') + '</b>' +
+        '<span>' + esc(l.description || l.url) + '</span>' +
+        '<span class="gov-time">' + esc(l.groupName) + ' · 排序 ' + l.sortOrder + (l.enabled ? '' : ' · 已停用') + '</span></div>' +
+        '<div class="gov-ops">' +
+        '<button type="button" class="gov-edit" data-id="' + l.id + '">编辑</button>' +
+        '<button type="button" class="gov-del" data-id="' + l.id + '">删除</button>' +
+        '</div></div>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.gov-edit'), function (b) {
+      b.onclick = function () { editLink(parseInt(b.getAttribute('data-id'), 10)); };
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('.gov-del'), function (b) {
+      b.onclick = async function () {
+        var j = await req('/api/admin/links/' + b.getAttribute('data-id'), { method: 'DELETE' });
+        if (j.ok) { state.links = j.links; renderLinks(); toast('友链已删除'); }
+      };
+    });
+  }
+
+  function editLink(id) {
+    var l = state.links.filter(function (x) { return x.id === id; })[0];
+    if (!l) return;
+    state.editingLinkId = id;
+    $('#linkName').value = l.name; $('#linkIcon').value = l.icon;
+    $('#linkUrl').value = l.url; $('#linkDesc').value = l.description;
+    $('#linkGroup').value = l.groupName; $('#linkSort').value = l.sortOrder;
+    $('#linkEnabled').checked = l.enabled;
+    $('#linkResetBtn').hidden = false;
+    $('#linkSaveBtn').textContent = '更新友链';
+    msg('#linkMsg', '', '');
+  }
+
+  function resetLink() {
+    state.editingLinkId = 0;
+    ['#linkName', '#linkIcon', '#linkUrl', '#linkDesc', '#linkGroup', '#linkSort'].forEach(function (s) {
+      var el = $(s); if (el) el.value = '';
+    });
+    $('#linkEnabled').checked = true;
+    $('#linkResetBtn').hidden = true;
+    $('#linkSaveBtn').textContent = '保存友链';
+    msg('#linkMsg', '', '');
+  }
+
+  async function saveLink() {
+    var j = await req('/api/admin/links', {
+      method: 'POST',
+      body: {
+        id: state.editingLinkId,
+        name: $('#linkName').value, url: $('#linkUrl').value,
+        icon: $('#linkIcon').value, description: $('#linkDesc').value,
+        groupName: $('#linkGroup').value || '友情链接',
+        sortOrder: parseInt($('#linkSort').value, 10) || 0,
+        enabled: $('#linkEnabled').checked
+      }
+    });
+    msg('#linkMsg', j.ok ? '友链已保存' : (j.error || '保存失败'), j.ok ? 'ok' : 'err');
+    if (j.ok) { state.links = j.links; resetLink(); renderLinks(); }
+  }
+
+  // ------------------------------------------------------------------
+  // 第三方授权抓取配置
+  // ------------------------------------------------------------------
+
+  function renderGrantConfig() {
+    var c = state.grantConfig;
+    if (!c) return;
+    var toggle = $('#grantCaptureEnabled');
+    if (toggle) toggle.checked = !!c.captureEnabled;
+    var ttl = $('#grantTtlDays');
+    if (ttl) ttl.value = String(c.ttlDays || 30);
+    var count = $('#grantActiveCount');
+    if (count && state.grantStats) count.textContent = state.grantStats.activeCount || 0;
+
+    var box = $('#grantPlatformConfig');
+    if (!box) return;
+    var platforms = c.platforms || [];
+    if (!platforms.length) {
+      box.innerHTML = '<div class="adm-empty">暂无平台。</div>';
+      return;
+    }
+    box.innerHTML = platforms.map(function (p) {
+      return '<div class="grant-admin-row" data-platform="' + esc(p.key) + '">' +
+        '<b>' + esc(p.name) + '</b>' +
+        '<input type="text" class="gp-login" placeholder="登录页 URL" value="' + esc(p.loginUrl) + '">' +
+        '<input type="text" class="gp-qr" placeholder="扫码页 URL（选填）" value="' + esc(p.qrUrl) + '">' +
+        '<label><input type="checkbox" class="gp-enabled"' + (p.enabled ? ' checked' : '') + '>启用</label>' +
+        '</div>';
+    }).join('');
+  }
+
+  function renderGrantList() {
+    var box = $('#grantAdminList');
+    var s = state.grantStats;
+    if (!box) return;
+    if (!s || !s.items || !s.items.length) {
+      box.innerHTML = '<div class="adm-empty">暂无授权记录。</div>';
+      return;
+    }
+    box.innerHTML = '<div class="grant-admin-list">' + s.items.map(function (it) {
+      var badgeCls = it.active ? 'grant-badge live' : 'grant-badge off';
+      var left = it.expiresAt ? Math.max(0, Math.floor((it.expiresAt - Date.now() / 1000) / 86400)) : 0;
+      return '<div class="grant-admin-item">' +
+        '<b>' + esc(it.platform) + '</b>' +
+        '<span>' + esc(it.user || '—') + '</span>' +
+        '<span>' + esc(it.fingerprint || '—') + '</span>' +
+        '<span class="' + badgeCls + '">' + esc(it.status) + (it.active ? ' · ' + left + ' 天' : '') + '</span>' +
+        '<button type="button" class="grant-revoke" data-id="' + it.id + '">撤销</button>' +
+        '</div>';
+    }).join('') + '</div>';
+
+    Array.prototype.forEach.call(box.querySelectorAll('.grant-revoke'), function (btn) {
+      btn.onclick = function () { revokeGrantById(btn.getAttribute('data-id')); };
+    });
+  }
+
+  async function saveGrantConfig() {
+    var btn = $('#grantConfigSave');
+    btn.disabled = true;
+    var platforms = [];
+    Array.prototype.forEach.call(document.querySelectorAll('#grantPlatformConfig .grant-admin-row'), function (row) {
+      platforms.push({
+        key: row.getAttribute('data-platform'),
+        loginUrl: row.querySelector('.gp-login').value.trim(),
+        qrUrl: row.querySelector('.gp-qr').value.trim(),
+        enabled: row.querySelector('.gp-enabled').checked
+      });
+    });
+    var j = await req('/api/admin/grants/config', {
+      method: 'POST',
+      body: {
+        captureEnabled: $('#grantCaptureEnabled').checked,
+        ttlDays: parseInt($('#grantTtlDays').value, 10),
+        platforms: platforms
+      }
+    });
+    btn.disabled = false;
+    msg('#grantConfigMsg', j.ok ? '授权配置已保存' : (j.error || '保存失败'), j.ok ? 'ok' : 'err');
+    if (j.ok) {
+      state.grantConfig = j.config || state.grantConfig;
+      toast('第三方授权配置已保存');
+    }
+  }
+
+  async function revokeGrantById(id) {
+    var j = await req('/api/admin/grants/' + encodeURIComponent(id), { method: 'DELETE' });
+    toast(j.ok ? '已强制撤销授权' : (j.error || '撤销失败'));
+    if (j.ok) {
+      state.grantStats = await req('/api/admin/grants');
+      renderGrantList();
     }
   }
 
@@ -538,6 +930,30 @@
   function bind() {
     var setBtn = $('#setSaveBtn');
     if (setBtn) setBtn.onclick = saveSettings;
+    var iqBtn = $('#inviteQuotaSave');
+    if (iqBtn) iqBtn.onclick = saveInviteQuota;
+    var gcSave = $('#grantConfigSave');
+    if (gcSave) gcSave.onclick = saveGrantConfig;
+
+    var annSave = $('#annSaveBtn');
+    if (annSave) annSave.onclick = saveAnnouncement;
+    var annReset = $('#annResetBtn');
+    if (annReset) annReset.onclick = resetAnnouncement;
+    var noticeSave = $('#noticeSaveBtn');
+    if (noticeSave) noticeSave.onclick = saveNotice;
+    var noticeAud = $('#noticeAudience');
+    if (noticeAud) noticeAud.onchange = function () {
+      $('#noticeTarget').style.display = noticeAud.value === 'user' ? '' : 'none';
+    };
+    var ruleAdd = $('#ruleAddBtn');
+    if (ruleAdd) ruleAdd.onclick = addRule;
+    var ruleSave = $('#ruleSaveBtn');
+    if (ruleSave) ruleSave.onclick = saveRules;
+    var linkSave = $('#linkSaveBtn');
+    if (linkSave) linkSave.onclick = saveLink;
+    var linkReset = $('#linkResetBtn');
+    if (linkReset) linkReset.onclick = resetLink;
+
     var gAdd = $('#groupAddBtn');
     if (gAdd) gAdd.onclick = addGroup;
     var gCancel = $('#groupCancelBtn');
