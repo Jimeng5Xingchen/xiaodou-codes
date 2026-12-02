@@ -30,6 +30,7 @@ import auth
 import admin
 import collector
 import community
+import crawlcfg
 import grants
 import usecodes
 import db as store
@@ -242,6 +243,8 @@ def refresh() -> None:
     try:
         # 第三方授权抓取：开关关闭时传空字典，采集器完全不接触凭证
         collector.set_auth_cookies(grants.collect_cookies())
+        # 抓取配置：管理后台的关键词 / 广告过滤 / 内容识别开关，每轮注入
+        collector.set_crawl_config(crawlcfg.get_config())
         payload = collector.run_once(user_records=_submitted_records())
         with _lock:
             _state.clear()
@@ -787,7 +790,33 @@ def api_admin_overview(request: Request) -> Response:
     view["links"] = community.list_links()
     view["contributionRules"] = community.contribution_rules()
     view["inviteQuota"] = usecodes.quota()
+    view["crawlConfig"] = crawlcfg.get_config()
     return JSONResponse(view)
+
+
+@app.get("/api/admin/crawl-config")
+def api_admin_crawl_config_get(request: Request) -> Response:
+    """读取抓取配置（关键词 / 广告过滤 / 内容识别开关）。"""
+    _, err = _require_admin(request)
+    if err:
+        return err
+    return JSONResponse({"ok": True, "config": crawlcfg.get_config()})
+
+
+@app.post("/api/admin/crawl-config")
+async def api_admin_crawl_config_save(request: Request) -> Response:
+    """保存抓取配置并立即触发一轮采集，使关键词变更即时生效。"""
+    _, err = _require_admin(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是合法 JSON"}, status_code=400)
+    result = crawlcfg.save_config(body)
+    # 后台异步刷新，避免阻塞管理端请求；下一轮调度也会自然应用
+    threading.Thread(target=refresh, daemon=True).start()
+    return JSONResponse(result)
 
 
 @app.post("/api/admin/invite-quota")

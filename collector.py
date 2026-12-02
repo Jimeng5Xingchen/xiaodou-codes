@@ -52,6 +52,7 @@ RELEVANT_HINTS = (
 
 SOURCE_LABELS = {
     "bilibili_search": "B站搜索",
+    "bilibili_desc": "B站视频简介",
     "bilibili_comment": "B站评论",
     "community_json": "社区共享",
     "community_x": "社区共享 · X",
@@ -94,6 +95,39 @@ def set_auth_cookies(cookies: dict[str, str] | None) -> None:
     """注入本轮采集可用的授权 Cookie（可能为空）。"""
     global _AUTH_COOKIES
     _AUTH_COOKIES = dict(cookies or {})
+
+
+# 抓取配置：由 app.refresh() 在每轮采集前从管理后台配置注入。
+# 未注入时使用模块内默认值，保证 collector 单独运行也可工作。
+_CRAWL_CONFIG: dict = {}
+
+
+def set_crawl_config(cfg: dict | None) -> None:
+    """注入管理后台配置的抓取参数（关键词 / 广告过滤 / 内容识别开关）。"""
+    global _CRAWL_CONFIG
+    _CRAWL_CONFIG = dict(cfg or {})
+
+
+def _source_config(name: str) -> dict:
+    """取某个源的抓取配置（缺省为开启 + 内置关键词）。"""
+    defaults = {
+        "bilibili": {
+            "enabled": True,
+            "keywords": BILI_SEARCH_KEYWORDS,
+            "filterAds": True,
+            "adKeywords": [],
+            "scanTitle": True,
+            "scanDesc": True,
+            "scanComments": True,
+            "maxVideos": BILI_VIDEO_POOL,
+            "commentWorkers": BILI_COMMENT_WORKERS,
+        },
+    }
+    node = defaults.get(name, {})
+    user = (_CRAWL_CONFIG.get(name) or {}) if isinstance(_CRAWL_CONFIG.get(name), dict) else {}
+    merged = dict(node)
+    merged.update({k: v for k, v in user.items() if v is not None})
+    return merged
 
 
 def _cookie_for(url: str) -> str:
@@ -216,6 +250,27 @@ def extract_codes(text: str) -> list[str]:
 
 
 # --------------------------------------------------------------------------- #
+# 广告过滤：命中任一广告关键词即判定为广告内容，不从中提取邀请码
+# --------------------------------------------------------------------------- #
+
+DEFAULT_AD_KEYWORDS = [
+    "广告", "推广", "赞助", "恰饭", "商单", "广子",
+    "下单", "购买", "优惠券", "返现", "返利", "领券",
+    "淘口令", "拼多多", "淘宝", "京东", "加微信", "扫码加",
+    "代刷", "刷单", "进群领", "点击链接", "福利领取",
+]
+
+
+def is_ad(text: str, ad_keywords: Iterable[str] | None = None) -> bool:
+    """判断一段文本是否为广告。关键词可由管理后台配置覆盖。"""
+    if not text:
+        return False
+    words = list(ad_keywords) if ad_keywords is not None else DEFAULT_AD_KEYWORDS
+    low = text.lower()
+    return any(str(w).strip().lower() in low for w in words if str(w).strip())
+
+
+# --------------------------------------------------------------------------- #
 # 源 1：B 站搜索
 # --------------------------------------------------------------------------- #
 
@@ -235,8 +290,19 @@ BILI_VIDEO_POOL = 60
 BILI_COMMENT_WORKERS = 10
 
 
-def fetch_bilibili_video_pool(keyword: str, page: int = 1) -> tuple[list[CodeRecord], dict[str, str]]:
-    """抓取搜索页，返回该页的码记录与相关视频池。"""
+def fetch_bilibili_video_pool(
+    keyword: str,
+    page: int = 1,
+    *,
+    filter_ads: bool = True,
+    ad_keywords: Iterable[str] | None = None,
+    scan_title: bool = True,
+) -> tuple[list[CodeRecord], dict[str, str]]:
+    """抓取搜索页，返回该页的码记录与相关视频池。
+
+    filter_ads  是否过滤标题里的广告内容
+    scan_title  是否从标题识别邀请码（关闭时仅收集视频池供简介/评论识别）
+    """
     url = (
         "https://search.bilibili.com/all?keyword="
         + urllib.parse.quote(keyword)
@@ -256,7 +322,10 @@ def fetch_bilibili_video_pool(keyword: str, page: int = 1) -> tuple[list[CodeRec
         title = html.unescape(re.sub(r"</?em[^>]*>", "", raw_title)).strip()
         if not _is_relevant(title):
             continue
+        ad = filter_ads and is_ad(title, ad_keywords)
         pool.setdefault(bvid, title)
+        if not scan_title or ad:
+            continue
         for code in extract_codes(title):
             records.append(
                 CodeRecord(
@@ -271,14 +340,62 @@ def fetch_bilibili_video_pool(keyword: str, page: int = 1) -> tuple[list[CodeRec
     return records, pool
 
 
+def fetch_bilibili_video_detail(
+    bvid: str,
+    *,
+    filter_ads: bool = True,
+    ad_keywords: Iterable[str] | None = None,
+    scan_desc: bool = True,
+) -> tuple[list[CodeRecord], int]:
+    """通过 B 站官方 view 接口读取视频标题与简介，识别其中的邀请码。
+
+    返回 (记录列表, aid)；aid 供评论区接口作为 oid 使用。
+    """
+    url = f"https://api.bilibili.com/x/web-interface/view?bvid={bvid}"
+    data = http_json(url, referer=f"https://www.bilibili.com/video/{bvid}/")
+    if not isinstance(data, dict) or data.get("code") != 0:
+        return [], 0
+    info = data.get("data") or {}
+    try:
+        aid = int(info.get("aid") or 0)
+    except (TypeError, ValueError):
+        aid = 0
+    if not scan_desc:
+        return [], aid
+    title = str(info.get("title") or "").strip()
+    desc = str(info.get("desc") or "").strip()
+    text = " ".join(p for p in (title, desc) if p)
+    if not text or (filter_ads and is_ad(text, ad_keywords)):
+        return [], aid
+    records: list[CodeRecord] = []
+    for code in extract_codes(text):
+        records.append(
+            CodeRecord(
+                code=code,
+                source="bilibili_desc",
+                source_label=SOURCE_LABELS["bilibili_desc"],
+                source_url=f"https://www.bilibili.com/video/{bvid}/",
+                author="B站UP主",
+                title=title or desc[:120],
+            )
+        )
+    return records, aid
+
+
 # --------------------------------------------------------------------------- #
 # 源 2：B 站视频评论区
 # --------------------------------------------------------------------------- #
 
-def fetch_bilibili_comments(bvid: str, keyword: str) -> list[CodeRecord]:
+def fetch_bilibili_comments(
+    bvid: str,
+    oid: str | int,
+    *,
+    filter_ads: bool = True,
+    ad_keywords: Iterable[str] | None = None,
+) -> list[CodeRecord]:
     url = (
         "https://api.bilibili.com/x/v2/reply/main"
-        f"?type=1&oid={bvid}&mode=3&next=0&ps=20"
+        f"?type=1&oid={oid}&mode=3&next=0&ps=20"
     )
     data = http_json(url, referer=f"https://www.bilibili.com/video/{bvid}/")
     if not isinstance(data, dict) or data.get("code") != 0:
@@ -289,6 +406,9 @@ def fetch_bilibili_comments(bvid: str, keyword: str) -> list[CodeRecord]:
         if not isinstance(reply, dict):
             continue
         message = reply.get("content", {}).get("message", "") or ""
+        # 评论命中广告关键词则整条跳过（含其邀请码）
+        if filter_ads and is_ad(message, ad_keywords):
+            continue
         author = (reply.get("member") or {}).get("uname", "") or ""
         rpid = reply.get("rpid")
         ctime = reply.get("ctime")
@@ -309,6 +429,8 @@ def fetch_bilibili_comments(bvid: str, keyword: str) -> list[CodeRecord]:
                     if not isinstance(sub, dict):
                         continue
                     sub_msg = sub.get("content", {}).get("message", "") or ""
+                    if filter_ads and is_ad(sub_msg, ad_keywords):
+                        continue
                     sub_author = (sub.get("member") or {}).get("uname", "") or ""
                     sub_ctime = sub.get("ctime")
                     sub_posted = (
@@ -336,7 +458,19 @@ def fetch_bilibili_comments(bvid: str, keyword: str) -> list[CodeRecord]:
 
 
 def collect_bilibili() -> list[CodeRecord]:
-    """先搜索拿到相关视频，再去评论区找码。"""
+    """按配置的关键词搜索视频，再识别标题 / 简介 / 评论区的邀请码。"""
+    cfg = _source_config("bilibili")
+    if not cfg.get("enabled", True):
+        return []
+    keywords = list(cfg.get("keywords") or BILI_SEARCH_KEYWORDS)
+    filter_ads = bool(cfg.get("filterAds", True))
+    ad_keywords = list(cfg.get("adKeywords") or DEFAULT_AD_KEYWORDS)
+    scan_title = bool(cfg.get("scanTitle", True))
+    scan_desc = bool(cfg.get("scanDesc", True))
+    scan_comments = bool(cfg.get("scanComments", True))
+    max_videos = int(cfg.get("maxVideos", BILI_VIDEO_POOL))
+    comment_workers = int(cfg.get("commentWorkers", BILI_COMMENT_WORKERS))
+
     records: list[CodeRecord] = []
     video_pool: dict[str, str] = {}
 
@@ -345,7 +479,10 @@ def collect_bilibili() -> list[CodeRecord]:
         pool: dict[str, str] = {}
         for page in (1, 2):
             try:
-                recs, vids = fetch_bilibili_video_pool(keyword, page)
+                recs, vids = fetch_bilibili_video_pool(
+                    keyword, page,
+                    filter_ads=filter_ads, ad_keywords=ad_keywords, scan_title=scan_title,
+                )
             except Exception:
                 continue
             out.extend(recs)
@@ -353,28 +490,45 @@ def collect_bilibili() -> list[CodeRecord]:
                 pool.setdefault(bvid, title)
         return out, pool
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for chunk, vids in pool.map(search_job, BILI_SEARCH_KEYWORDS):
-            records.extend(chunk)
-            for bvid, title in vids.items():
-                video_pool.setdefault(bvid, title)
+    if keywords:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for chunk, vids in pool.map(search_job, keywords):
+                records.extend(chunk)
+                for bvid, title in vids.items():
+                    video_pool.setdefault(bvid, title)
 
     # 视频池按相关度排序后截断，优先抓取小豆相关度高的视频
     ranked = sorted(
         video_pool.items(),
         key=lambda kv: (-sum(h in kv[1] for h in ("小豆", "豆包", "邀请码")), kv[0]),
-    )[:BILI_VIDEO_POOL]
+    )[:max_videos]
 
-    def comment_job(item: tuple[str, str]) -> list[CodeRecord]:
+    def video_job(item: tuple[str, str]) -> list[CodeRecord]:
         bvid, _ = item
-        try:
-            return fetch_bilibili_comments(bvid, "小豆")
-        except Exception:
-            return []
+        out: list[CodeRecord] = []
+        aid = 0
+        if scan_desc or scan_comments:
+            try:
+                desc_recs, aid = fetch_bilibili_video_detail(
+                    bvid, filter_ads=filter_ads, ad_keywords=ad_keywords,
+                    scan_desc=scan_desc,
+                )
+                out.extend(desc_recs)
+            except Exception:
+                pass
+        if scan_comments:
+            oid = aid or bvid  # 有 aid 用数字 oid，失败时回退 bvid
+            try:
+                out.extend(fetch_bilibili_comments(
+                    bvid, oid, filter_ads=filter_ads, ad_keywords=ad_keywords,
+                ))
+            except Exception:
+                pass
+        return out
 
     if ranked:
-        with ThreadPoolExecutor(max_workers=BILI_COMMENT_WORKERS) as pool:
-            for chunk in pool.map(comment_job, ranked):
+        with ThreadPoolExecutor(max_workers=comment_workers) as pool:
+            for chunk in pool.map(video_job, ranked):
                 records.extend(chunk)
     return records
 

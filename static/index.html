@@ -467,6 +467,43 @@
         </div>
       </div>
 
+      <!-- 抓取关键词与识别 -->
+      <div class="admin-card">
+        <h3>抓取关键词与识别</h3>
+        <p class="adm-tip">配置各数据源的搜索关键词与内容识别规则。保存后立即重新采集，无需重启。</p>
+        <h4>B 站源关键词</h4>
+        <p class="adm-tip" style="margin-bottom:8px">每行一个，采集器按这些关键词搜索视频。示例：小豆测评、小豆邀请码、小豆 AI。</p>
+        <textarea class="adm-textarea" id="crawlKeywords" placeholder="小豆测评&#10;小豆邀请码&#10;小豆 AI"></textarea>
+        <div class="adm-row" style="margin-top:10px;flex-wrap:wrap;gap:14px">
+          <label class="tp-switch" style="padding:0"><input type="checkbox" id="crawlEnabled" checked><span class="tp-switch-box"><span class="tp-switch-knob"></span></span></label>
+          <span style="font-size:12px;color:var(--dim)">启用 B 站源</span>
+          <label class="tp-switch" style="padding:0"><input type="checkbox" id="crawlFilterAds" checked><span class="tp-switch-box"><span class="tp-switch-knob"></span></span></label>
+          <span style="font-size:12px;color:var(--dim)">自动过滤广告</span>
+        </div>
+        <h4>识别范围</h4>
+        <div class="adm-row" style="flex-wrap:wrap;gap:14px">
+          <label class="tp-switch" style="padding:0"><input type="checkbox" id="crawlScanTitle" checked><span class="tp-switch-box"><span class="tp-switch-knob"></span></span></label>
+          <span style="font-size:12px;color:var(--dim)">视频标题</span>
+          <label class="tp-switch" style="padding:0"><input type="checkbox" id="crawlScanDesc" checked><span class="tp-switch-box"><span class="tp-switch-knob"></span></span></label>
+          <span style="font-size:12px;color:var(--dim)">视频简介</span>
+          <label class="tp-switch" style="padding:0"><input type="checkbox" id="crawlScanComments" checked><span class="tp-switch-box"><span class="tp-switch-knob"></span></span></label>
+          <span style="font-size:12px;color:var(--dim)">评论区</span>
+        </div>
+        <h4>广告关键词</h4>
+        <p class="adm-tip" style="margin-bottom:8px">标题 / 简介 / 评论命中任意关键词即判定为广告，整条跳过。每行一个，留空使用内置词库。</p>
+        <textarea class="adm-textarea" id="crawlAdWords" placeholder="广告&#10;推广&#10;加微信"></textarea>
+        <div class="adm-row" style="margin-top:10px">
+          <label style="font-size:12.5px;color:var(--dim)">视频池上限</label>
+          <input class="adm-input" id="crawlMaxVideos" type="number" min="10" max="200" value="60" style="max-width:90px">
+          <label style="font-size:12.5px;color:var(--dim)">评论并发</label>
+          <input class="adm-input" id="crawlWorkers" type="number" min="1" max="32" value="10" style="max-width:90px">
+        </div>
+        <div class="adm-row" style="margin-top:10px">
+          <button id="crawlSaveBtn" class="primary">保存抓取配置</button>
+          <span class="mmsg" id="crawlMsg"></span>
+        </div>
+      </div>
+
       <!-- 邀请名额 -->
       <div class="admin-card">
         <h3>邀请名额</h3>

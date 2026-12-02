@@ -6,12 +6,23 @@
 
 | 来源 | 说明 |
 |---|---|
-| B 站搜索 | 多关键词搜索 B 站，提取标题中的邀请码 |
-| B 站评论区 | 抓取小豆相关视频的评论，UP 主与观众互贴的新码主要出自这里 |
+| B 站搜索 | 多关键词搜索 B 站，从**标题**中识别邀请码（关键词可在管理后台配置） |
+| B 站视频简介 | 通过 B 站官方 `view` 接口读取视频**标题与简介（desc）**，识别其中的邀请码 |
+| B 站评论区 | 抓取小豆相关视频的评论（含一层子回复），UP 主与观众互贴的新码主要出自这里 |
 | 社区共享 JSON | 若干公开抓码站发布的数据快照（X / 小红书渠道） |
 | 社区公开搜索页 | 微博 / 知乎 / 贴吧 / 微信公众号 / 小红书 / 抖音，抓到的候选一律经官方接口前置校验，只有真码入库 |
 | 豆瓣小组 | 讨论搜索（`cat=1013`）+ 话题详情页正文与评论区，候选经官方接口前置校验；自带长 TTL 缓存应对豆瓣限流 |
 | 豆包官方接口 | `activity.doubao.com/alice/ug/campaign/onboarding/invite_code/info/` 校验码是否存在及过期时间 |
+
+### 抓取关键词与广告过滤（管理后台可配置）
+管理页「抓取关键词与识别」卡片控制 B 站源：
+
+- **源关键词**：每行一个，默认「小豆邀请码 / 小豆测评 / 小豆 AI / 小豆 邀请码 分享 / 豆包小豆 邀请码 / 小豆 体验」，可自由增删；保存后立即触发一轮采集。
+- **识别范围**：可分别开关「视频标题 / 视频简介 / 评论区」。视频简介走官方 `view` 接口按 BV 号读取 `desc`。
+- **自动过滤广告**：标题、简介、评论命中任一广告关键词即整条跳过（含其中的邀请码）。内置词库涵盖「广告 / 推广 / 下单 / 优惠券 / 加微信 / 刷单」等，管理员可自定义覆盖。
+- **性能**：可设置视频池上限（10–200）与评论并发数（1–32）。
+
+配置落在 `settings.crawl_config`（`crawlcfg.py`），由 `app.refresh()` 每轮注入采集器；`"enabled": false` 可整体关闭 B 站源。
 
 ### 多源命中与回复评论
 同一邀请码被多个来源命中时，记录会汇总所有命中来源（`hits` 字段）及各自回复评论，前端点击「N 源命中 / N 条回复」即可查看逐条来源、直达原文并展开回复内容。
@@ -88,12 +99,13 @@ curl http://127.0.0.1:8080/api/setup/state
 
 ### 管理页
 
-管理员登录后导航栏出现「管理」入口（`static/js/admin.js`，样式 `static/css/admin.css`），包含九块：
+管理员登录后导航栏出现「管理」入口（`static/js/admin.js`，样式 `static/css/admin.css`），包含十块：
 
 | 模块 | 能力 | 对应接口 |
 |---|---|---|
 | **系统邮箱授权** | 登记多个 SMTP 发件邮箱（地址 / 服务器 / 端口 / SSL / 授权码），可设默认发件人、启停、测试发信 | `/api/admin/mail-accounts` |
 | **注册策略** | 是否开放新用户注册、**仅允许白名单注册**开关、是否允许含特殊符号的邮箱、邮箱白名单（完整邮箱或 `@域名`） | `/api/admin/settings` |
+| **抓取关键词与识别** | B 站源关键词（如「小豆测评 / 小豆邀请码 / 小豆 AI」）、启用/广告过滤开关、**标题 / 视频简介 / 评论区**识别范围、自定义广告关键词、视频池上限与并发；保存后立即重新采集 | `/api/admin/crawl-config` |
 | **站内公告** | 发布 / 编辑 / 删除公告，支持置顶、跳转链接、级别（提示/注意/喜讯），首页顶部展示 | `/api/admin/announcements` |
 | **系统通知** | 发布通知给全体用户或指定用户 ID，用户端有未读角标，可删除 | `/api/admin/notices` |
 | **贡献分规则** | 设置各行为分值（发布站内码 / 站外分享 / 分享标注 / 有效码采纳），可自定义新增规则 | `/api/admin/contribution/rules` |
@@ -117,7 +129,7 @@ curl http://127.0.0.1:8080/api/setup/state
 | `users` | 原有字段 + `role` / `status` / `group_id` / `ban_reason` / `banned_at` / `contribution`（贡献分） |
 | `groups` | 用户组 |
 | `submissions` | 用户分享记录（含 `description` 发布者描述） |
-| `settings` | 键值型系统设置（`setup_done` / `email_whitelist` / `allow_special_email` / `registration_enabled` / `whitelist_only` / `contribution_rules` 等） |
+| `settings` | 键值型系统设置（`setup_done` / `email_whitelist` / `allow_special_email` / `registration_enabled` / `whitelist_only` / `contribution_rules` / `crawl_config` 抓取配置等） |
 | `mail_accounts` | 系统授权发件邮箱 |
 | `mcp_tokens` | AI 客户端连接令牌（只存 SHA-256 摘要，可过期 / 可撤销） |
 | `mcp_clients` | 已注册的 MCP 客户端（授权来源与回调地址） |

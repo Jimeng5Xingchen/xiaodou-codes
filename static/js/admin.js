@@ -18,6 +18,7 @@
     notices: [],
     links: [],
     rules: {},
+    crawlConfig: null,
     editingMailId: 0,
     editingAnnId: 0,
     editingLinkId: 0,
@@ -93,8 +94,10 @@
     state.links = j.links || [];
     state.rules = j.contributionRules || {};
     state.inviteQuota = j.inviteQuota || 3;
+    state.crawlConfig = j.crawlConfig || null;
 
     renderSettings();
+    renderCrawlConfig();
     var iqInput = $('#inviteQuotaInput');
     if (iqInput) iqInput.value = state.inviteQuota;
     renderAnnouncements();
@@ -158,6 +161,67 @@
       toast('邀请名额已保存');
     } else {
       msg('#inviteQuotaMsg', j.error || '保存失败', 'err');
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 抓取关键词与识别
+  // ------------------------------------------------------------------
+
+  function renderCrawlConfig() {
+    var b = (state.crawlConfig && state.crawlConfig.bilibili) || {};
+    var kw = $('#crawlKeywords');
+    if (kw) kw.value = (b.keywords || []).join('\n');
+    var aw = $('#crawlAdWords');
+    if (aw) aw.value = (b.adKeywords || []).join('\n');
+    var set = function (id, val, def) {
+      var el = $(id);
+      if (el) el.checked = (val === undefined || val === null) ? !!def : !!val;
+    };
+    set('#crawlEnabled', b.enabled, true);
+    set('#crawlFilterAds', b.filterAds, true);
+    set('#crawlScanTitle', b.scanTitle, true);
+    set('#crawlScanDesc', b.scanDesc, true);
+    set('#crawlScanComments', b.scanComments, true);
+    var mv = $('#crawlMaxVideos');
+    if (mv) mv.value = b.maxVideos || 60;
+    var cw = $('#crawlWorkers');
+    if (cw) cw.value = b.commentWorkers || 10;
+  }
+
+  function lines(id) {
+    var el = $(id);
+    if (!el) return [];
+    return String(el.value || '').split(/\r?\n/).map(function (s) {
+      return s.trim();
+    }).filter(Boolean);
+  }
+
+  async function saveCrawlConfig() {
+    var btn = $('#crawlSaveBtn');
+    if (btn) btn.disabled = true;
+    var payload = {
+      bilibili: {
+        keywords: lines('#crawlKeywords'),
+        adKeywords: lines('#crawlAdWords'),
+        enabled: $('#crawlEnabled') ? $('#crawlEnabled').checked : true,
+        filterAds: $('#crawlFilterAds') ? $('#crawlFilterAds').checked : true,
+        scanTitle: $('#crawlScanTitle') ? $('#crawlScanTitle').checked : true,
+        scanDesc: $('#crawlScanDesc') ? $('#crawlScanDesc').checked : true,
+        scanComments: $('#crawlScanComments') ? $('#crawlScanComments').checked : true,
+        maxVideos: parseInt(($('#crawlMaxVideos') || {}).value, 10) || 60,
+        commentWorkers: parseInt(($('#crawlWorkers') || {}).value, 10) || 10
+      }
+    };
+    var j = await req('/api/admin/crawl-config', { method: 'POST', body: payload });
+    if (btn) btn.disabled = false;
+    if (j.ok) {
+      state.crawlConfig = j.config || state.crawlConfig;
+      renderCrawlConfig();
+      msg('#crawlMsg', '已保存，正在重新采集', 'ok');
+      toast('抓取配置已保存');
+    } else {
+      msg('#crawlMsg', j.error || '保存失败', 'err');
     }
   }
 
@@ -934,6 +998,8 @@
     if (iqBtn) iqBtn.onclick = saveInviteQuota;
     var gcSave = $('#grantConfigSave');
     if (gcSave) gcSave.onclick = saveGrantConfig;
+    var crawlSave = $('#crawlSaveBtn');
+    if (crawlSave) crawlSave.onclick = saveCrawlConfig;
 
     var annSave = $('#annSaveBtn');
     if (annSave) annSave.onclick = saveAnnouncement;
