@@ -19,6 +19,9 @@
     links: [],
     rules: {},
     crawlConfig: null,
+    layoutMode: 'nav',
+    activeModule: '',
+    collapsed: {},
     editingMailId: 0,
     editingAnnId: 0,
     editingLinkId: 0,
@@ -111,6 +114,138 @@
     renderGroupFilter();
     await loadUsers();
     state.loaded = true;
+  }
+
+  // ------------------------------------------------------------------
+  // 布局：二级导航 / 折叠面板 / 全部展开
+  // ------------------------------------------------------------------
+
+  var LS_LAYOUT = 'xd_admin_layout';
+  var LS_MODULE = 'xd_admin_module';
+  var LS_COLLAPSED = 'xd_admin_collapsed';
+  var _modules = [];
+
+  function lsGet(key, def) {
+    try { var v = localStorage.getItem(key); return v === null ? def : v; } catch (e) { return def; }
+  }
+  function lsSet(key, val) {
+    try { localStorage.setItem(key, val); } catch (e) {}
+  }
+
+  function buildModules() {
+    var box = $('#admModules');
+    if (!box) return [];
+    var cards = Array.prototype.slice.call(box.querySelectorAll(':scope > .admin-card'));
+    _modules = cards.map(function (el, i) {
+      var h3 = el.querySelector(':scope > h3');
+      var clone = h3 ? h3.cloneNode(true) : null;
+      if (clone) {
+        Array.prototype.slice.call(clone.querySelectorAll('.adm-badge')).forEach(function (b) {
+          b.parentNode.removeChild(b);
+        });
+      }
+      var title = clone ? String(clone.textContent || '').trim() : ('模块 ' + (i + 1));
+      var id = 'adm-mod-' + i;
+      el.setAttribute('data-module', id);
+      return { id: id, title: title, el: el };
+    });
+    return _modules;
+  }
+
+  function buildNav() {
+    var nav = $('#admNav');
+    if (!nav) return;
+    nav.innerHTML = _modules.map(function (m, i) {
+      return '<button type="button" data-module="' + m.id + '">' +
+        '<span class="adm-nav-ico">' + (i + 1) + '</span>' +
+        '<span>' + esc(m.title) + '</span></button>';
+    }).join('');
+    Array.prototype.slice.call(nav.querySelectorAll('button')).forEach(function (btn) {
+      btn.onclick = function () { activateModule(btn.getAttribute('data-module')); };
+    });
+  }
+
+  function activateModule(id) {
+    state.activeModule = id;
+    lsSet(LS_MODULE, id);
+    applyLayout();
+    var panel = $('#adminPanel');
+    if (panel && panel.scrollIntoView) {
+      try { panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
+    }
+  }
+
+  function applyLayout() {
+    var panel = $('#adminPanel');
+    if (!panel) return;
+    panel.setAttribute('data-mode', state.layoutMode);
+    // 同步模式按钮高亮
+    Array.prototype.slice.call($$('#admLayoutModes button')).forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-mode') === state.layoutMode);
+    });
+    // 二级导航：模块高亮 + 当前模块显示
+    if (state.layoutMode === 'nav') {
+      if (!_modules.some(function (m) { return m.id === state.activeModule; })) {
+        state.activeModule = _modules.length ? _modules[0].id : '';
+      }
+      Array.prototype.slice.call($$('#admNav button')).forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-module') === state.activeModule);
+      });
+      _modules.forEach(function (m) {
+        m.el.classList.toggle('adm-active', m.id === state.activeModule);
+      });
+    } else {
+      Array.prototype.slice.call($$('#admNav button')).forEach(function (b) {
+        b.classList.remove('active');
+      });
+      _modules.forEach(function (m) { m.el.classList.remove('adm-active'); });
+    }
+    // 折叠面板：按保存状态收起
+    if (state.layoutMode === 'accordion') {
+      _modules.forEach(function (m) {
+        m.el.classList.toggle('adm-collapsed', !!state.collapsed[m.id]);
+      });
+    } else {
+      _modules.forEach(function (m) { m.el.classList.remove('adm-collapsed'); });
+    }
+  }
+
+  function setLayoutMode(mode) {
+    if (['nav', 'accordion', 'plain'].indexOf(mode) < 0) mode = 'nav';
+    state.layoutMode = mode;
+    lsSet(LS_LAYOUT, mode);
+    applyLayout();
+  }
+
+  function initLayout() {
+    buildModules();
+    buildNav();
+    var saved = lsGet(LS_LAYOUT, 'nav');
+    state.layoutMode = ['nav', 'accordion', 'plain'].indexOf(saved) >= 0 ? saved : 'nav';
+    state.activeModule = lsGet(LS_MODULE, '');
+    var savedCollapsed = lsGet(LS_COLLAPSED, '');
+    if (savedCollapsed) {
+      try { state.collapsed = JSON.parse(savedCollapsed) || {}; } catch (e) { state.collapsed = {}; }
+    } else {
+      // 首次使用折叠面板：默认全部收起，需要时才展开
+      state.collapsed = {};
+      _modules.forEach(function (m) { state.collapsed[m.id] = true; });
+    }
+    Array.prototype.slice.call($$('#admLayoutModes button')).forEach(function (b) {
+      b.onclick = function () { setLayoutMode(b.getAttribute('data-mode')); };
+    });
+    // 折叠面板：点击标题切换展开
+    _modules.forEach(function (m) {
+      var h3 = m.el.querySelector(':scope > h3');
+      if (!h3) return;
+      h3.onclick = function () {
+        if (state.layoutMode !== 'accordion') return;
+        state.collapsed[m.id] = !state.collapsed[m.id];
+        lsSet(LS_COLLAPSED, JSON.stringify(state.collapsed));
+        m.el.classList.toggle('adm-collapsed', !!state.collapsed[m.id]);
+      };
+    });
+    applyLayout();
   }
 
   // ------------------------------------------------------------------
@@ -992,6 +1127,7 @@
   // ------------------------------------------------------------------
 
   function bind() {
+    initLayout();
     var setBtn = $('#setSaveBtn');
     if (setBtn) setBtn.onclick = saveSettings;
     var iqBtn = $('#inviteQuotaSave');

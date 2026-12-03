@@ -381,7 +381,23 @@
 
   <!-- 管理页（仅管理员可见） -->
   <section class="page" id="page-admin" hidden>
-    <div id="adminPanel" class="admin-wrap">
+    <div id="adminPanel" class="admin-wrap" data-mode="nav">
+
+      <!-- 管理页布局模式 -->
+      <div class="admin-card adm-layout-card">
+        <h3>管理页布局</h3>
+        <p class="adm-tip">选择管理功能的展示方式，设置自动保存在本机浏览器。功能较多时推荐「二级导航」或「折叠面板」。</p>
+        <div class="adm-mode-switch" id="admLayoutModes">
+          <button type="button" data-mode="nav" class="active">二级导航</button>
+          <button type="button" data-mode="accordion">折叠面板</button>
+          <button type="button" data-mode="plain">全部展开</button>
+        </div>
+      </div>
+
+      <!-- 二级导航：点击只显示对应模块 -->
+      <nav id="admNav" class="adm-nav"></nav>
+
+      <div id="admModules" class="adm-modules">
 
       <!-- 系统邮箱授权 -->
       <div class="admin-card">
@@ -677,6 +693,7 @@
         <div id="userTableBox"><div class="adm-empty">加载中…</div></div>
       </div>
 
+      </div><!-- /admModules -->
     </div>
     <div class="panelbox" id="adminGuest" hidden>
       <h2>管理</h2>
@@ -719,7 +736,9 @@
           令牌可按客户端单独签发与单独撤销，也可「断开全部」；服务端只保存令牌摘要，明文仅在生成时显示一次。</p>
         <p><b>管理页</b>　管理员登录后，导航栏会多出「管理」入口，可管理：系统邮箱授权（登记 SMTP 发件邮箱与授权码，可设默认发件人）、
           注册策略（是否开放新用户注册、是否允许含特殊符号的邮箱、邮箱白名单）、用户组（给用户做分类）、
-          用户治理（改分类、封号 / 解封、重置密码、设为管理员、删除账号）。系统始终保留至少一个可用管理员，且不能封禁或删除自己。</p>
+          用户治理（改分类、封号 / 解封、重置密码、设为管理员、删除账号）、抓取关键词与识别（B 站源关键词、广告过滤、标题/简介/评论识别范围）。
+          功能较多，管理页顶部可切换布局：<b>二级导航</b>（点导航才显示对应模块）、<b>折叠面板</b>（点标题展开）、<b>全部展开</b>，选择会自动记住。
+          系统始终保留至少一个可用管理员，且不能封禁或删除自己。</p>
         <p><b>初始部署</b>　首次访问时会弹出「初始化部署」引导，填写登录账号、绑定邮箱与密码即可创建第一个管理员；
           之后进入「管理 → 系统邮箱授权」补充 SMTP 账号即可正常发送验证码。</p>
         <p><b>注销账号</b>　「我的账号」页底部提供「注销账号」，需输入登录密码确认。注销会清除个人资料、密码与全部分享记录，且不可恢复；

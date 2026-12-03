@@ -4,6 +4,56 @@
 
 .admin-wrap{display:flex;flex-direction:column;gap:14px;max-width:900px}
 
+/* 管理页布局：模式切换 / 二级导航 / 折叠面板 */
+.adm-layout-card > .adm-tip{margin-bottom:10px}
+.adm-mode-switch{display:inline-flex;gap:4px;padding:3px;border:1px solid var(--line);
+  border-radius:10px;background:var(--panel2);flex-wrap:wrap}
+.adm-mode-switch button{
+  border:none;background:transparent;color:var(--dim);font-size:12.5px;
+  padding:6px 14px;border-radius:8px;cursor:pointer;font-family:inherit;
+}
+.adm-mode-switch button:hover{color:var(--fg)}
+.adm-mode-switch button.active{
+  background:var(--accent);color:#fff;font-weight:600;
+  box-shadow:0 2px 8px color-mix(in srgb,var(--accent) 30%,transparent);
+}
+.adm-nav{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;
+  padding:12px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;
+}
+.adm-nav button{
+  display:flex;align-items:center;gap:8px;text-align:left;
+  border:1px solid var(--line);border-radius:9px;background:var(--panel);
+  color:var(--fg);font-size:12.5px;padding:10px 12px;cursor:pointer;font-family:inherit;
+  transition:border-color .15s,background .15s;
+}
+.adm-nav button:hover{border-color:var(--accent2)}
+.adm-nav button.active{
+  border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--panel));
+  font-weight:600;
+}
+.adm-nav .adm-nav-ico{
+  width:22px;height:22px;flex:0 0 22px;border-radius:7px;
+  display:flex;align-items:center;justify-content:center;
+  background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);
+  font-size:12px;font-weight:700;
+}
+.adm-modules{display:flex;flex-direction:column;gap:14px}
+/* 二级导航模式：隐藏非当前模块 */
+.admin-wrap[data-mode="nav"] .adm-nav{display:grid}
+.admin-wrap[data-mode="nav"] .adm-modules .admin-card{display:none}
+.admin-wrap[data-mode="nav"] .adm-modules .admin-card.adm-active{display:block}
+/* 折叠面板模式：收起的卡片只显示标题 */
+.admin-wrap[data-mode="accordion"] .adm-nav{display:none}
+.admin-wrap[data-mode="accordion"] .admin-card > h3{cursor:pointer;user-select:none}
+.admin-wrap[data-mode="accordion"] .admin-card > h3::after{
+  content:'▾';margin-left:auto;font-size:12px;color:var(--dim);transition:transform .18s;
+}
+.admin-wrap[data-mode="accordion"] .admin-card.adm-collapsed > *:not(h3){display:none}
+.admin-wrap[data-mode="accordion"] .admin-card.adm-collapsed > h3::after{transform:rotate(-90deg)}
+/* 全部展开模式 */
+.admin-wrap[data-mode="plain"] .adm-nav{display:none}
+
 .admin-card{
   background:var(--panel);border:1px solid var(--line);border-radius:12px;
   padding:16px 18px;
