@@ -51,7 +51,29 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "scanComments": True,
         "maxVideos": 60,
         "commentWorkers": 10,
-    }
+    },
+    "reddit": {
+        "enabled": True,
+        "keywords": [
+            "xiaodou invite code", "doubao xiaodou invite",
+            "小豆邀请码", "doubao invite code", "xiaodou doubao AI",
+        ],
+        "filterAds": True,
+        "adKeywords": [],
+        "scanPosts": True,
+        "scanComments": True,
+        "maxPosts": 25,
+    },
+    "quora": {
+        "enabled": True,
+        "keywords": [
+            "xiaodou invite code", "doubao xiaodou invite code",
+            "小豆邀请码", "doubao invite code quora",
+        ],
+        "filterAds": True,
+        "adKeywords": [],
+        "maxPosts": 25,
+    },
 }
 
 _MAX_KEYWORDS = 30
@@ -117,12 +139,22 @@ def normalize(payload: Any) -> dict[str, Any]:
         node["enabled"] = _as_bool(node.get("enabled"), bool(defaults["enabled"]))
         node["keywords"] = _clean_list(node.get("keywords"), _MAX_KEYWORDS)
         node["adKeywords"] = _clean_list(node.get("adKeywords"), _MAX_AD_WORDS)
-        for flag in ("filterAds", "scanTitle", "scanDesc", "scanComments"):
-            node[flag] = _as_bool(node.get(flag), bool(defaults[flag]))
-        node["maxVideos"] = _as_int(node.get("maxVideos"), int(defaults["maxVideos"]), 10, 200)
-        node["commentWorkers"] = _as_int(
-            node.get("commentWorkers"), int(defaults["commentWorkers"]), 1, 32
-        )
+        for flag in ("filterAds", "scanTitle", "scanDesc", "scanComments",
+                     "scanPosts", "scanComments"):
+            if flag in defaults:
+                node[flag] = _as_bool(node.get(flag), bool(defaults[flag]))
+        if "maxVideos" in defaults:
+            node["maxVideos"] = _as_int(
+                node.get("maxVideos"), int(defaults["maxVideos"]), 10, 200
+            )
+        if "commentWorkers" in defaults:
+            node["commentWorkers"] = _as_int(
+                node.get("commentWorkers"), int(defaults["commentWorkers"]), 1, 32
+            )
+        if "maxPosts" in defaults:
+            node["maxPosts"] = _as_int(
+                node.get("maxPosts"), int(defaults["maxPosts"]), 5, 100
+            )
         cfg[source] = node
     return cfg
 

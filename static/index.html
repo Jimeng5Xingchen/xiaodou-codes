@@ -514,7 +514,32 @@
           <label style="font-size:12.5px;color:var(--dim)">评论并发</label>
           <input class="adm-input" id="crawlWorkers" type="number" min="1" max="32" value="10" style="max-width:90px">
         </div>
-        <div class="adm-row" style="margin-top:10px">
+
+        <h4>Reddit 源</h4>
+        <p class="adm-tip" style="margin-bottom:8px">每行一个搜索关键词，走 PullPush 归档接口 + Reddit 官方 JSON 双通道，抓到的码一律经官方校验。示例：xiaodou invite code、小豆邀请码。</p>
+        <textarea class="adm-textarea" id="crawlRedditKeywords" placeholder="xiaodou invite code&#10;小豆邀请码"></textarea>
+        <div class="adm-row" style="margin-top:10px;flex-wrap:wrap;gap:14px">
+          <label class="tp-switch" style="padding:0"><input type="checkbox" id="crawlRedditEnabled" checked><span class="tp-switch-box"><span class="tp-switch-knob"></span></span></label>
+          <span style="font-size:12px;color:var(--dim)">启用 Reddit</span>
+          <label class="tp-switch" style="padding:0"><input type="checkbox" id="crawlRedditPosts" checked><span class="tp-switch-box"><span class="tp-switch-knob"></span></span></label>
+          <span style="font-size:12px;color:var(--dim)">帖子正文</span>
+          <label class="tp-switch" style="padding:0"><input type="checkbox" id="crawlRedditComments" checked><span class="tp-switch-box"><span class="tp-switch-knob"></span></span></label>
+          <span style="font-size:12px;color:var(--dim)">评论</span>
+          <label style="font-size:12.5px;color:var(--dim)">每词上限</label>
+          <input class="adm-input" id="crawlRedditMax" type="number" min="5" max="100" value="25" style="max-width:80px">
+        </div>
+
+        <h4>Quora 源（美版知乎）</h4>
+        <p class="adm-tip" style="margin-bottom:8px">每行一个搜索关键词，走 Quora 搜索页 + Bing 站点检索双通道；有 Quora 授权 Cookie 时自动带上，抓到的码一律经官方校验。</p>
+        <textarea class="adm-textarea" id="crawlQuoraKeywords" placeholder="xiaodou invite code&#10;doubao invite code quora"></textarea>
+        <div class="adm-row" style="margin-top:10px;flex-wrap:wrap;gap:14px">
+          <label class="tp-switch" style="padding:0"><input type="checkbox" id="crawlQuoraEnabled" checked><span class="tp-switch-box"><span class="tp-switch-knob"></span></span></label>
+          <span style="font-size:12px;color:var(--dim)">启用 Quora</span>
+          <label style="font-size:12.5px;color:var(--dim)">每词上限</label>
+          <input class="adm-input" id="crawlQuoraMax" type="number" min="5" max="100" value="25" style="max-width:80px">
+        </div>
+
+        <div class="adm-row" style="margin-top:14px">
           <button id="crawlSaveBtn" class="primary">保存抓取配置</button>
           <span class="mmsg" id="crawlMsg"></span>
         </div>
@@ -719,8 +744,9 @@
         <p><b>关于</b>　本站为个人自用的临时工具，聚合的均为公开可见内容，与豆包 / 字节跳动无任何关联。</p>
         <p><b>状态说明</b>　「官方校验有效」= 豆包官方邀请页接口返回该码存在且未过期；「待确认」= 社区标注可能可用但官方接口未识别；
         「社区反馈已用」= 社区反馈已被使用；「已过期」= 官方接口显示已过期。</p>
-        <p><b>社区来源</b>　豆瓣小组讨论 / 评论、B 站搜索 / 评论可直接站内抓取；微博 / 知乎 / 贴吧 / 微信公众号 / 小红书 / 抖音多需登录，
-          站内仅抓取其公开可见内容并以官方接口校验；抓不到的用「社区找码」直达入口前往查看。豆瓣有访问频率限制，站内以缓存方式低频抓取。</p>
+        <p><b>社区来源</b>　豆瓣小组讨论 / 评论、B 站搜索 / 简介 / 评论、Reddit（PullPush 归档 + 官方接口）、Quora（搜索页 + 站点检索）可直接站内抓取；
+          微博 / 知乎 / 贴吧 / 微信公众号 / 小红书 / 抖音多需登录，站内仅抓取其公开可见内容并以官方接口校验；抓不到的用「社区找码」直达入口前往查看。
+          豆瓣有访问频率限制，站内以缓存方式低频抓取。Reddit / Quora 的关键词与开关可在管理页「抓取关键词与识别」里调整。</p>
         <p><b>外观设置</b>　标题右侧的按钮可打开外观设置：外观主题支持「跟随系统 / 暗黑 / 亮色」，跟随系统会随你的系统浅色深色模式自动切换；
           外观颜色提供 7 个预设色与自定义取色器，设置保存在本机浏览器。</p>
         <p><b>材质与形状</b>　「毛玻璃水晶效果」可开关，启用后卡片、按钮、弹窗变为半透明磨砂质感并带水晶切面描边；

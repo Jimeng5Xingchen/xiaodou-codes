@@ -322,6 +322,22 @@
     if (mv) mv.value = b.maxVideos || 60;
     var cw = $('#crawlWorkers');
     if (cw) cw.value = b.commentWorkers || 10;
+
+    var r = (state.crawlConfig && state.crawlConfig.reddit) || {};
+    var rk = $('#crawlRedditKeywords');
+    if (rk) rk.value = (r.keywords || []).join('\n');
+    set('#crawlRedditEnabled', r.enabled, true);
+    set('#crawlRedditPosts', r.scanPosts, true);
+    set('#crawlRedditComments', r.scanComments, true);
+    var rm = $('#crawlRedditMax');
+    if (rm) rm.value = r.maxPosts || 25;
+
+    var q = (state.crawlConfig && state.crawlConfig.quora) || {};
+    var qk = $('#crawlQuoraKeywords');
+    if (qk) qk.value = (q.keywords || []).join('\n');
+    set('#crawlQuoraEnabled', q.enabled, true);
+    var qm = $('#crawlQuoraMax');
+    if (qm) qm.value = q.maxPosts || 25;
   }
 
   function lines(id) {
@@ -346,6 +362,22 @@
         scanComments: $('#crawlScanComments') ? $('#crawlScanComments').checked : true,
         maxVideos: parseInt(($('#crawlMaxVideos') || {}).value, 10) || 60,
         commentWorkers: parseInt(($('#crawlWorkers') || {}).value, 10) || 10
+      },
+      reddit: {
+        keywords: lines('#crawlRedditKeywords'),
+        adKeywords: lines('#crawlAdWords'),
+        enabled: $('#crawlRedditEnabled') ? $('#crawlRedditEnabled').checked : true,
+        scanPosts: $('#crawlRedditPosts') ? $('#crawlRedditPosts').checked : true,
+        scanComments: $('#crawlRedditComments') ? $('#crawlRedditComments').checked : true,
+        filterAds: $('#crawlFilterAds') ? $('#crawlFilterAds').checked : true,
+        maxPosts: parseInt(($('#crawlRedditMax') || {}).value, 10) || 25
+      },
+      quora: {
+        keywords: lines('#crawlQuoraKeywords'),
+        adKeywords: lines('#crawlAdWords'),
+        enabled: $('#crawlQuoraEnabled') ? $('#crawlQuoraEnabled').checked : true,
+        filterAds: $('#crawlFilterAds') ? $('#crawlFilterAds').checked : true,
+        maxPosts: parseInt(($('#crawlQuoraMax') || {}).value, 10) || 25
       }
     };
     var j = await req('/api/admin/crawl-config', { method: 'POST', body: payload });

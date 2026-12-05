@@ -66,6 +66,11 @@ SOURCE_LABELS = {
     "douban": "豆瓣小组",
     "douban_topic": "豆瓣小组 · 讨论",
     "douban_comment": "豆瓣小组 · 评论",
+    "reddit": "Reddit",
+    "reddit_post": "Reddit · 帖子",
+    "reddit_comment": "Reddit · 评论",
+    "quora": "Quora",
+    "quora_answer": "Quora · 回答",
     "other_community": "社区",
 }
 
@@ -79,6 +84,8 @@ COMMUNITY_SEARCHES: list[tuple[str, str, str, str]] = [
     ("xiaohongshu", "小红书", "https://www.xiaohongshu.com/search_result?keyword={q}", "https://www.xiaohongshu.com/"),
     ("douyin", "抖音", "https://www.douyin.com/search/{q}", "https://www.douyin.com/"),
     ("douban", "豆瓣小组", "https://www.douban.com/group/search?cat=1013&q={q}", "https://www.douban.com/group/"),
+    ("reddit", "Reddit", "https://www.reddit.com/search/?q={q}", "https://www.reddit.com/"),
+    ("quora", "Quora", "https://www.quora.com/search?q={q}", "https://www.quora.com/"),
 ]
 
 
@@ -122,6 +129,22 @@ def _source_config(name: str) -> dict:
             "maxVideos": BILI_VIDEO_POOL,
             "commentWorkers": BILI_COMMENT_WORKERS,
         },
+        "reddit": {
+            "enabled": True,
+            "keywords": REDDIT_SEARCH_KEYWORDS,
+            "filterAds": True,
+            "adKeywords": [],
+            "scanPosts": True,
+            "scanComments": True,
+            "maxPosts": 25,
+        },
+        "quora": {
+            "enabled": True,
+            "keywords": QUORA_SEARCH_KEYWORDS,
+            "filterAds": True,
+            "adKeywords": [],
+            "maxPosts": 25,
+        },
     }
     node = defaults.get(name, {})
     user = (_CRAWL_CONFIG.get(name) or {}) if isinstance(_CRAWL_CONFIG.get(name), dict) else {}
@@ -138,6 +161,7 @@ def _cookie_for(url: str) -> str:
             "weibo": "weibo.com", "zhihu": "zhihu.com", "tieba": "baidu.com",
             "wechat": "weixin.qq.com", "xiaohongshu": "xiaohongshu.com",
             "douyin": "douyin.com", "douban": "douban.com", "bilibili": "bilibili.com",
+            "reddit": "reddit.com", "quora": "quora.com",
         }.get(key, "")
         if domain and domain in low:
             return value
@@ -745,11 +769,313 @@ def fetch_community_search_pages() -> list[CodeRecord]:
             )
         return records
 
+    # reddit/quora 有各自的专用采集器，通用页面抓取跳过以免重复请求
+    generic = [item for item in COMMUNITY_SEARCHES if item[0] not in ("reddit", "quora")]
     all_records: list[CodeRecord] = []
     with ThreadPoolExecutor(max_workers=6) as pool:
-        for chunk in pool.map(job, COMMUNITY_SEARCHES):
+        for chunk in pool.map(job, generic):
             all_records.extend(chunk)
     return all_records
+
+
+# --------------------------------------------------------------------------- #
+# 源 4b：Reddit（PullPush 归档 API + Reddit 官方 JSON 双通道）
+#
+# Reddit 官方 JSON 在部分网络环境会被限流，PullPush（归档站）作为稳定兜底。
+# 两条通道都只取「小豆 / 豆包 / invite / doubao」上下文里的码，并统一经
+# 官方 oracle 前置校验，避免英文文本里大量 6 位噪音串污染结果。
+# --------------------------------------------------------------------------- #
+
+REDDIT_SEARCH_KEYWORDS = [
+    "xiaodou invite code",
+    "doubao xiaodou invite",
+    "小豆邀请码",
+    "doubao invite code",
+    "xiaodou doubao AI",
+]
+
+REDDIT_PULLPUSH = "https://api.pullpush.io/reddit/search/"
+REDDIT_JSON = "https://www.reddit.com/search.json"
+
+
+def _reddit_posts(keyword: str, limit: int) -> list[dict]:
+    """获取帖子：优先 PullPush，失败或为空再试官方 JSON。"""
+    posts: list[dict] = []
+    data = http_json(
+        REDDIT_PULLPUSH + "submission/?q=" + urllib.parse.quote(keyword)
+        + f"&size={limit}&sort=desc",
+        timeout=18,
+    )
+    if isinstance(data, dict):
+        for item in data.get("data") or []:
+            if isinstance(item, dict):
+                posts.append(item)
+    if not posts:
+        data = http_json(
+            REDDIT_JSON + "?q=" + urllib.parse.quote(keyword)
+            + f"&limit={limit}&sort=new&type=link",
+            referer="https://www.reddit.com/",
+            timeout=12,
+        )
+        if isinstance(data, dict):
+            for child in ((data.get("data") or {}).get("children") or []):
+                if isinstance(child, dict) and child.get("kind") == "t3":
+                    posts.append(child.get("data") or {})
+    return posts[:limit]
+
+
+def _reddit_comment_texts(post_id: str, permalink: str, limit: int = 20) -> list[dict]:
+    """抓取帖子评论正文（PullPush 优先，官方兜底）。"""
+    out: list[dict] = []
+    data = http_json(
+        REDDIT_PULLPUSH + "comment/?link_id=" + urllib.parse.quote(post_id)
+        + f"&size={limit}&sort=desc",
+        timeout=18,
+    )
+    if isinstance(data, dict):
+        for item in data.get("data") or []:
+            if isinstance(item, dict):
+                out.append({
+                    "text": str(item.get("body") or ""),
+                    "author": str(item.get("author") or ""),
+                    "created_utc": item.get("created_utc"),
+                })
+    if not out and permalink:
+        url = "https://www.reddit.com" + permalink + ".json?limit=" + str(limit)
+        data = http_json(url, referer="https://www.reddit.com/", timeout=12)
+        if isinstance(data, list) and len(data) > 1:
+            listing = (data[1].get("data") or {}).get("children") or []
+            for child in listing:
+                d = child.get("data") or {}
+                out.append({
+                    "text": str(d.get("body") or ""),
+                    "author": str(d.get("author") or ""),
+                    "created_utc": d.get("created_utc"),
+                })
+    return out
+
+
+def _fmt_utc(value: Any) -> str:
+    try:
+        return datetime.fromtimestamp(float(value), timezone.utc).astimezone(CST).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+    except (TypeError, ValueError, OSError):
+        return ""
+
+
+def _verify_candidates(candidates: list[str]) -> dict[str, dict]:
+    """批量官方校验候选码（带缓存），返回 {code: result}。"""
+    results: dict[str, dict] = {}
+    unique = [c for c in dict.fromkeys(candidates) if c]
+    if not unique:
+        return results
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for code, res in zip(unique, pool.map(official_verify, unique)):
+            results[code] = res
+    return results
+
+
+def collect_reddit() -> list[CodeRecord]:
+    """按配置关键词搜索 Reddit，抓取帖子/评论中的邀请码（官方校验前置）。"""
+    cfg = _source_config("reddit")
+    if not cfg.get("enabled", True):
+        return []
+    keywords = list(cfg.get("keywords") or REDDIT_SEARCH_KEYWORDS)
+    filter_ads = bool(cfg.get("filterAds", True))
+    ad_keywords = list(cfg.get("adKeywords") or DEFAULT_AD_KEYWORDS)
+    scan_posts = bool(cfg.get("scanPosts", True))
+    scan_comments = bool(cfg.get("scanComments", True))
+    limit = max(5, min(100, int(cfg.get("maxPosts", 25))))
+
+    contexts: dict[str, dict] = {}
+
+    def add_candidates(text: str, meta: dict) -> None:
+        if not text or (filter_ads and is_ad(text, ad_keywords)):
+            return
+        if not _is_relevant(text):
+            return
+        for code in extract_codes(text):
+            prev = contexts.get(code)
+            if not prev or len(text) > len(prev.get("_text", "")):
+                item = dict(meta)
+                item["_text"] = text
+                contexts[code] = item
+
+    def keyword_job(keyword: str) -> None:
+        for post in _reddit_posts(keyword, limit):
+            permalink = str(post.get("permalink") or "")
+            post_id = str(post.get("id") or "")
+            url = "https://www.reddit.com" + permalink if permalink.startswith("/") else permalink
+            title = str(post.get("title") or "")
+            selftext = str(post.get("selftext") or "")
+            author = str(post.get("author") or "") or "Reddit 用户"
+            created = post.get("created_utc")
+            if scan_posts:
+                meta = {
+                    "source": "reddit_post", "url": url, "author": author,
+                    "title": title, "posted_at": _fmt_utc(created),
+                    "reply_count": int(post.get("num_comments") or 0),
+                }
+                add_candidates(title, meta)
+                add_candidates(selftext, meta)
+            if scan_comments and post_id:
+                for cm in _reddit_comment_texts(post_id, permalink):
+                    meta = {
+                        "source": "reddit_comment",
+                        "url": url,
+                        "author": cm["author"] or author,
+                        "title": title,
+                        "posted_at": _fmt_utc(cm.get("created_utc") or created),
+                        "reply_count": 0,
+                        "comments": [{
+                            "author": cm["author"], "text": cm["text"][:200],
+                            "posted_at": _fmt_utc(cm.get("created_utc")),
+                        }],
+                    }
+                    add_candidates(cm["text"], meta)
+
+    if keywords:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(keyword_job, keywords))
+
+    ordered = sorted(contexts.items(), key=lambda kv: -len(kv[1].get("_text", "")))[:80]
+    verified = _verify_candidates([code for code, _ in ordered])
+
+    records: list[CodeRecord] = []
+    for code, meta in ordered:
+        res = verified.get(code) or {}
+        if not res.get("verified"):
+            continue
+        expired = bool(res.get("expired"))
+        extra = {}
+        if meta.get("comments"):
+            extra["comments"] = meta["comments"]
+        records.append(
+            CodeRecord(
+                code=code,
+                source=meta["source"],
+                source_label=SOURCE_LABELS[meta["source"]],
+                source_url=meta["url"],
+                author=meta["author"],
+                title=meta["title"][:120],
+                posted_at=meta["posted_at"],
+                reply_count=meta.get("reply_count", 0),
+                status="expired" if expired else "available",
+                status_note="官方接口显示已过期" if expired else "官方接口校验有效",
+                verified=True,
+                expire_at=int(res.get("expire_at") or 0),
+                extra=extra,
+            )
+        )
+    return records
+
+
+# --------------------------------------------------------------------------- #
+# 源 4c：Quora（搜索页 + 搜索引擎站点检索双通道）
+#
+# Quora 匿名抓取常被登录墙拦截，因此：
+#   - 搜索页在用户授权 Cookie 存在时自动带上（见 _cookie_for）
+#   - 用 Bing site:quora.com 摘要发现公开回答片段作为兜底
+#   - 候选一律经官方 oracle 校验，英文 6 位噪音串不会入库
+# --------------------------------------------------------------------------- #
+
+QUORA_SEARCH_KEYWORDS = [
+    "xiaodou invite code",
+    "doubao xiaodou invite code",
+    "小豆邀请码",
+    "doubao invite code quora",
+]
+
+QUORA_SEARCH = "https://www.quora.com/search?q="
+QUORA_BING = "https://www.bing.com/search?format=rss&q=site%3Aquora.com+"
+
+
+def _quora_text_candidates(raw: str) -> list[str]:
+    """从 HTML/RSS 文本里取小豆上下文附近的候选码。"""
+    if not raw:
+        return []
+    text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw, flags=re.I | re.S)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(urllib.parse.unquote(text))
+    found: list[str] = []
+    for match in re.finditer(r"(xiaodou|doubao|小豆|invite)", text, flags=re.I):
+        window = text[max(0, match.start() - 100): match.start() + 200]
+        for code in extract_codes(window):
+            if code not in found:
+                found.append(code)
+    return found
+
+
+def collect_quora() -> list[CodeRecord]:
+    """按配置关键词搜索 Quora，抓取公开回答中的邀请码（官方校验前置）。"""
+    cfg = _source_config("quora")
+    if not cfg.get("enabled", True):
+        return []
+    keywords = list(cfg.get("keywords") or QUORA_SEARCH_KEYWORDS)
+    filter_ads = bool(cfg.get("filterAds", True))
+    ad_keywords = list(cfg.get("adKeywords") or DEFAULT_AD_KEYWORDS)
+    limit = max(5, min(100, int(cfg.get("maxPosts", 25))))
+
+    contexts: dict[str, dict] = {}
+
+    def add(code: str, url: str, title: str) -> None:
+        if code not in contexts:
+            contexts[code] = {"url": url, "title": title or "Quora 回答"}
+
+    def keyword_job(keyword: str) -> None:
+        q = urllib.parse.quote(keyword)
+        raw = http_get(QUORA_SEARCH + q, referer="https://www.quora.com/", timeout=15)
+        if raw and not (filter_ads and is_ad(raw, ad_keywords)):
+            for code in _quora_text_candidates(raw):
+                add(code, QUORA_SEARCH + q, keyword)
+        rss = http_get(QUORA_BING + q, timeout=15)
+        if rss:
+            items = re.findall(r"<item>(.*?)</item>", rss, flags=re.S | re.I)[:limit]
+            for item in items:
+                title_m = re.search(r"<title>(.*?)</title>", item, flags=re.S | re.I)
+                link_m = re.search(r"<link>(.*?)</link>", item, flags=re.S | re.I)
+                desc_m = re.search(r"<description>(.*?)</description>", item, flags=re.S | re.I)
+                title = html.unescape(re.sub(r"<[^>]+>", "", title_m.group(1))).strip() if title_m else ""
+                url = html.unescape(link_m.group(1)).strip() if link_m else (QUORA_SEARCH + q)
+                snippet = desc_m.group(1) if desc_m else ""
+                if filter_ads and is_ad(title + " " + snippet, ad_keywords):
+                    continue
+                for code in _quora_text_candidates(title + " " + snippet):
+                    add(code, url, title)
+                if "quora.com" in url:
+                    page = http_get(url, referer="https://www.quora.com/", timeout=12)
+                    if page and not (filter_ads and is_ad(page, ad_keywords)):
+                        for code in _quora_text_candidates(page):
+                            add(code, url, title)
+
+    if keywords:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(keyword_job, keywords))
+
+    ordered = list(contexts.items())[:80]
+    verified = _verify_candidates([code for code, _ in ordered])
+    records: list[CodeRecord] = []
+    for code, meta in ordered:
+        res = verified.get(code) or {}
+        if not res.get("verified"):
+            continue
+        expired = bool(res.get("expired"))
+        records.append(
+            CodeRecord(
+                code=code,
+                source="quora_answer",
+                source_label=SOURCE_LABELS["quora_answer"],
+                source_url=meta["url"],
+                author="Quora 用户",
+                title=meta["title"][:120],
+                status="expired" if expired else "available",
+                status_note="官方接口显示已过期" if expired else "官方接口校验有效",
+                verified=True,
+                expire_at=int(res.get("expire_at") or 0),
+            )
+        )
+    return records
 
 
 # --------------------------------------------------------------------------- #
@@ -1240,17 +1566,24 @@ def run_once(user_records: list[CodeRecord] | None = None) -> dict:
             errors.append(f"{name}: {exc}")
             return []
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         fut_search = pool.submit(safe, "bilibili", collect_bilibili)
         fut_community = pool.submit(safe, "community", fetch_community_feeds)
         fut_pages = pool.submit(safe, "community_pages", fetch_community_search_pages)
         fut_douban = pool.submit(safe, "douban", collect_douban)
+        fut_reddit = pool.submit(safe, "reddit", collect_reddit)
+        fut_quora = pool.submit(safe, "quora", collect_quora)
         search_records = fut_search.result()
         community_records = fut_community.result()
         page_records = fut_pages.result()
         douban_records = fut_douban.result()
+        reddit_records = fut_reddit.result()
+        quora_records = fut_quora.result()
 
-    groups: list[list[CodeRecord]] = [search_records, community_records, page_records, douban_records]
+    groups: list[list[CodeRecord]] = [
+        search_records, community_records, page_records, douban_records,
+        reddit_records, quora_records,
+    ]
     if user_records:
         groups.append(user_records)
     merged = merge_records(groups)
@@ -1274,6 +1607,8 @@ def run_once(user_records: list[CodeRecord] | None = None) -> dict:
             "community": len(community_records),
             "community_pages": len(page_records),
             "douban": len(douban_records),
+            "reddit": len(reddit_records),
+            "quora": len(quora_records),
         },
         "errors": errors,
         "codes": [rec.to_dict() for rec in finalized],

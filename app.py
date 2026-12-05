@@ -180,6 +180,8 @@ SOURCE_DOMAINS = [
     ("xiaohongshu.com", "小红书"), ("xhslink.com", "小红书"),
     ("douyin.com", "抖音"), ("mp.weixin.qq.com", "微信公众号"),
     ("weixin.qq.com", "微信公众号"), ("x.com", "X"), ("twitter.com", "X"),
+    ("reddit.com", "Reddit"), ("redd.it", "Reddit"),
+    ("quora.com", "Quora"),
     ("doubao.com", "官方分享页"), ("activity.doubao.com", "官方分享页"),
 ]
 
