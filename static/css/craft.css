@@ -70,7 +70,7 @@ html[data-glass="on"] :where(.stat,.item,.panelbox,.submitbox) :where(.inner,.ta
 /* ---- L0 触控底座 ---- */
 :where(button,.btn,.nav-tab,.swatch,.tap-target){min-height:44px;min-width:44px}
 :where(button,.btn,.nav-tab):active{transform:scale(.96)}
-body{overscroll-behavior-y:contain;-webkit-tap-highlight-color:transparent;user-select:none}
+body{-webkit-tap-highlight-color:transparent;user-select:none}
 :where(input,textarea,.sinput,.search){user-select:text}
 :where(.detail-body,.panelbox,.admin-wrap,.drawer){overscroll-behavior:contain;touch-action:pan-y}
 :where(input,textarea,.sinput,.search){font-size:16px}
