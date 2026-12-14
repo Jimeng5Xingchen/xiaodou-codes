@@ -73,7 +73,7 @@
   border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 9px;
 }
 .mcp-val code{
-  flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  flex:1;min-width:0;font-family:ui-monospace,"Noto Sans Mono CJK SC",monospace;
   font-size:12px;line-height:1.5;word-break:break-all;white-space:normal;color:var(--fg);
 }
 .mcp-val .mini{flex:0 0 auto;white-space:nowrap}
@@ -150,7 +150,7 @@
 /* ---- 工具清单 ---- */
 .mcp-tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:7px;margin-top:9px}
 .mcp-tool{border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 10px;background:var(--panel2)}
-.mcp-tool b{display:block;font-size:12px;font-family:ui-monospace,Menlo,Consolas,monospace;
+.mcp-tool b{display:block;font-size:12px;font-family:ui-monospace,"Noto Sans Mono CJK SC",monospace;
   color:var(--accent2);word-break:break-all}
 .mcp-tool span{display:block;font-size:11.5px;color:var(--dim);margin-top:3px;line-height:1.55}
 
@@ -208,7 +208,7 @@
 .grant-item-main b{font-size:13px;font-weight:600}
 .grant-item-sub{display:flex;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--dim)}
 .grant-fp,.grant-login{
-  font-family:ui-monospace,Menlo,Consolas,monospace;
+  font-family:ui-monospace,"Noto Sans Mono CJK SC",monospace;
   background:rgba(255,255,255,.06);padding:0 5px;border-radius:4px;
 }
 .grant-badge{

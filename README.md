@@ -322,6 +322,7 @@ static/
 │   ├── admin.css       管理后台样式
 │   ├── mcp.css         「我的账号」页 AI / MCP 授权 + 第三方授权弹窗样式
 │   ├── community.css   公告 / 友链组 / 通知 / 贡献分 / 码描述 / 邀请名额 / 贡献榜样式
+│   ├── craft.css       App Craft Pro V3.0 空间液态光学规范层（立体玻璃 / 焦散彩影 / 同心圆角 / 手感组件）
 │   └── responsive.css  断点适配：移动端 / 平板 / PC 宽屏 / 打印
 └── js/
     ├── ui-control.js   UI 控制组件（window.XDUI）
@@ -330,6 +331,24 @@ static/
     ├── grant.js        第三方授权抓取模块（window.XDGrant）
     └── community.js    社区治理展示模块（window.XDCommunity）
 ```
+
+### 空间液态光学与物理手感（App Craft Pro V3.0）
+
+按 `app-craft-pro` 技能规范重构了视觉与交互层，规则源 `static/css/craft.css`，精简底座与手感引擎内联在 `index.html`（`<style id="xd-craft-base">` / `<script id="xd-craft-engine">`，避免首屏闪白并与技能的单文件体检对齐）。可用技能自带体检脚本验证：
+
+```bash
+node ~/.codebuddy/skills/app-craft-pro/scripts/audit.mjs static/index.html   # 100/100，18 项全 PASS
+```
+
+| 板块 | 落地内容 |
+|---|---|
+| 立体液态玻璃（规则 1–4） | 四极彩色柔光底场（`body::before`）、清透卡片 + 顶左 1.5px 镜面亮棱 + 同色焦散彩影、同心圆角 `R_inner = R_outer − pad`（28/18）、二八配色（仅统计卡与贡献分卡透内部彩光） |
+| 物理手感（规则 5–7） | 导航 Tab 水滴张力挤压（`scaleX` 拉长 / `scaleY` 压扁 + 回弹）、详情 0.20s 零重影原位缩放（从被点卡片几何框展开、旧字先隐新字后浮）、通知铃铛跨区飞珠抛物线 |
+| 真实人味（规则 8–10） | 复制/使用时翡翠星花微光 + 「完成于 HH:MM」胶囊（无删除横线）、贡献分弹性等宽滚轮数字（tabular-nums）、< 1 秒棱镜开屏（会话内一次） |
+| L0 底座与门禁 | `viewport-fit=cover` + `100dvh` + `env(safe-area-inset-*)`、触控 detox、`overscroll-behavior`、44px 热区 + `:active` 缩放、`prefers-reduced-motion` 降级、`data-motion=off` 一键关动效 |
+| 去 AI 味 | Emoji 图标全部改线性 SVG、闭源字体栈改 `"Noto Sans SC"/"Source Han Sans SC"` + `tabular-nums`，无紫粉渐变 / 假数据 / 点阵网格 |
+
+组件经包装而非改写：`openDetail` / `copyCode` 用装饰器接入手感，`XDCraft` 暴露 `haptic / droplet / flight / sparkle / stamp / odometer` 供后续模块复用；动效尊重既有「动效」开关与系统减少动效偏好。
 
 ### AI / MCP 授权模块
 

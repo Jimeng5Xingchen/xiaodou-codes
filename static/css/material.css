@@ -71,7 +71,7 @@ html[data-md="on"] :where(.seg button).on{
 }
 
 /* ---- 排版：Material 3 的字重与行高 ---- */
-html[data-md="on"] body{font-family:"Roboto","PingFang SC","Microsoft YaHei",-apple-system,BlinkMacSystemFont,sans-serif}
+html[data-md="on"] body{font-family:"Noto Sans SC","Source Han Sans SC",sans-serif}
 html[data-md="on"] h1{font-weight:500;letter-spacing:0}
 html[data-md="on"] .stat .n{font-weight:600}
 html[data-md="on"] .reco-code{font-weight:700;letter-spacing:1px}

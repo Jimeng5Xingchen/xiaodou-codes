@@ -102,7 +102,7 @@
 .adm-table td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
 .adm-table tr:last-child td{border-bottom:none}
 .adm-table tbody tr:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)}
-.adm-table .adm-email{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+.adm-table .adm-email{font-family:ui-monospace,"Noto Sans Mono CJK SC",monospace;font-size:12.5px}
 .adm-table .adm-time{color:var(--dim);font-size:11.5px;white-space:nowrap}
 .adm-table .adm-act{text-align:right;white-space:nowrap}
 
@@ -150,7 +150,7 @@
   padding:10px 0;border-bottom:1px solid var(--line);
 }
 .adm-mail:last-child{border-bottom:none}
-.adm-mail .maddr{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;flex:1;min-width:150px}
+.adm-mail .maddr{font-family:ui-monospace,"Noto Sans Mono CJK SC",monospace;font-size:12.5px;flex:1;min-width:150px}
 .adm-mail .mhost{font-size:11.5px;color:var(--dim)}
 .adm-mail .mops{margin-left:auto;display:flex;gap:5px;flex-wrap:wrap}
 
@@ -187,7 +187,7 @@
   padding-top:12px;border-top:1px solid var(--line);
 }
 .setup-box .shint code{
-  font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;
+  font-family:ui-monospace,"Noto Sans Mono CJK SC",monospace;font-size:11px;
   background:var(--panel2);padding:1px 5px;border-radius:4px;
 }
 
